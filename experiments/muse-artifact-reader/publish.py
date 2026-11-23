@@ -37,8 +37,8 @@ def episode_date(folder_name):
 def build(deliveries, output, template, limit, *, fetch_source_covers=False, generate_ai_covers=False, generate_editorial=False, requests=None, verify_audio=False, ios_compatible_audio=False):
     if ios_compatible_audio and not verify_audio:
         raise ValueError("iOS-compatible encoding requires strict audio audit")
-    if not 1 <= limit <= 100:
-        raise ValueError("limit must be between 1 and 100")
+    if not 1 <= limit <= 1000:
+        raise ValueError("limit must be between 1 and 1000")
     if not deliveries.is_dir() or not template.is_file():
         raise ValueError("delivery root or HTML template missing")
     deliveries = deliveries.resolve()
