@@ -12,6 +12,7 @@ does not mean every future output is accepted. Each new report still needs its o
 | File | Purpose |
 |---|---|
 | [templates/research-mission.md](templates/research-mission.md) | Self-contained English mission for the research writer |
+| [visual-summary-format.md](visual-summary-format.md) | Versioned spec: conclusion-first explainer body + one-page poster cover, for research reports and Daily Briefings |
 | [templates/page-builder-brief.md](templates/page-builder-brief.md) | English brief for the page builder |
 | [kit/template.html](kit/template.html) | Buildless, self-contained HTML page template (inline CSS/JS, chart renderer) |
 | [kit/check_report.py](kit/check_report.py) | Stdlib structure / citation-integrity checker (QA layer A) |
