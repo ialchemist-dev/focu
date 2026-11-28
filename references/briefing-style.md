@@ -1,6 +1,6 @@
 # Focu personal secretary briefing style
 
-**Version:** 2026-11-16.1
+**Version:** 2026-11-27.1
 **Owner:** Jerry Yu
 **Purpose:** Source of truth for scripted daily briefings and Muse/Open Notebook generation prompts.
 **Edit policy:** Change this file, append a dated changelog entry, commit, and use the updated version for future (not frozen) episodes. No source registration or production state change is required.
@@ -10,7 +10,7 @@
 The YAML block below is read by `focu.briefing` and the daily composer. Keep the setting names stable; edit the values to change the next briefing.
 
 ```yaml
-version: "2026-11-16.1"
+version: "2026-11-27.1"
 language: en
 recipient: "Jerry"
 speaker_label: "Host: "
@@ -58,6 +58,20 @@ forbidden_phrases:
 
 11. **Research podcasts are a separate text from the report (issue #48).** This requirement governs standalone research podcasts (user-initiated items), not the daily briefing, whose figure coverage under requirement #5 is unchanged pending a separate owner decision. A research report and its podcast are two deliverables with two texts: the report/article is the evidence layer — complete, precise, numbers, charts, tables, citations, consumed by eye; the podcast is an audio-native summary written from the report, never a narration or transformation of it. The spoken script states each section's **conclusion** first, then what was investigated and how the evidence supports the conclusion in qualitative form, plus differing viewpoints and limits. **Audio numbers policy:** a number is spoken only when the number itself is the conclusion (e.g. a promised-versus-delivered gap, a pass/fail measurement), stated once and briefly; statistics are never enumerated — no chart readouts, no table narration, no figure lists, no per-item price/stat sequences. QC for research podcasts is conclusion/evidence coverage (`check_fidelity` summary mode): every report section's heading present in order, no section reduced to a name-drop, and figure-density limits that reject number-dense scripts. Figure-token completeness (`missing_figures`) no longer applies to research podcasts.
 
+12. **The article is an explainer (visual summary format).** The written Daily Briefing article follows the explainer structure of `docs/research-reports/visual-summary-format.md` (§2, briefing mapping), in markdown the reader renders natively (headings, GFM tables, blockquote callouts):
+    - The agenda of requirement #2 is the article's **opening card**: the first section after the title states how many items there are, then lists each item's **title** and its **source** — the same content the agenda rule has always required, factual listing only. The agenda is not dropped, and it is not merged into a conclusion: a multi-item briefing has no single conclusion and none may be invented.
+    - **One panel per item**, in agenda order, each under its own markdown heading. Every covered item gets its panel; nothing is grouped into an "other" bucket. Each panel is self-contained: the item's headline and point first, then exactly what happened or was found, the one brief why-selected line, and the source attribution (requirement #3), with every figure preserved per requirement #5.
+    - Use the form that fits the panel's evidence: a GFM table for a multi-figure comparison, a blockquote callout for a limit or comparability warning that qualifies the panel's figures, prose otherwise. Where a figure's measurement basis matters (vendor-reported vs independently measured, theoretical vs end-to-end), label the basis inline next to the figure; never merge figures for the same quantity under different bases into one unlabelled series.
+    - The spoken script is **not** restructured by this requirement: it keeps the opening line, the single `Agenda:` paragraph, and one section per item exactly as requirements #2–#5 and the QC gate specify. Every spoken-script rule in this file is unchanged.
+
+13. **The day's poster (visual summary format, §3).** After the article is written, produce the day's one-page landscape poster from the same frozen selection, per `docs/research-reports/visual-summary-format.md` §3 (briefing mapping), and save it as the briefing item's cover:
+    - The **takeaway band is the agenda**: the day's framing line — the item count and the lead items — factual only. No invented verdict; the **closing block is the coverage note** (what the briefing covers, per the agenda).
+    - **KPI chips:** at most 3, and only when a figure from the day's items genuinely dominates (a promised-versus-delivered gap, a pass/fail measurement, a record figure). Each chip is one figure plus a one-line label naming its measurement basis. When no figure dominates, use no chips.
+    - **Hero figure:** the single chart or diagram carrying the day's main contrast. When no single figure dominates the day, the hero slot is the **agenda panel** (item titles and sources) instead.
+    - At most 6 major sections in total; 250–500 words of visible copy; one idea per bullet, and the first bullet of each panel carries that panel's main point. Numbers only from the day's collected items — nothing invented, nothing carried over from another day.
+    - Poster text is real text in an editable source: build the poster as `poster.pptx` (python-pptx or equivalent), keep `poster_copy.md` alongside it annotating which covered item each figure came from, and export `cover.png` at at most 2048 px on the long edge. Never bake a number into an AI-generated image. No third-party branding, tool names, or license blocks on the poster; the only footer line is provenance ("figures from the day's collected items").
+    - Visually inspect the exported PNG before delivery: no overflow, no clipped text, no unlabelled vendor figures. The poster is an additional deliverable: if poster production fails, flag it in the run report and deliver the briefing without it — never block the article or the audio on the poster.
+
 ## Required QC gate
 
 - Generate a unit/section manifest with stable IDs and original numeric facts.
@@ -68,6 +82,7 @@ forbidden_phrases:
 - Run the boilerplate detector over every script and every briefing article; any hit fails QC (`boilerplate_contamination`) and blocks synthesis and publication until the text is cleaned.
 - Persist QC results and style version/hash with the generated script. For externally authored scripts, run the same validator before audio synthesis.
 - Research podcasts use the summary-mode gate instead (style v2026-11-16.1, requirement #11): section/conclusion coverage plus figure-density limits (`figure_dense`, `section_too_thin`); a summary script must never be failed for omitting the article's figures.
+- Poster (style v2026-11-27.1, requirement #13): trace every KPI chip and the hero figure to the day's frozen selection before export, and record the poster outcome (produced, or failed with the reason) with the run's QC results. A poster failure is flagged, never silently dropped, and never blocks the briefing.
 - These automated checks are not a substitute for factual review of paraphrases.
 
 ## Changelog
@@ -80,3 +95,4 @@ forbidden_phrases:
 - **2026-11-10 — v2026-11-10.3:** Integrate the missing-visual-reference prohibition and QC from PR #35 with the agenda and press-release boilerplate policy already on main. Both gates remain active.
 - **2026-11-14 — v2026-11-14.1:** Owner feedback: the Nov 14 briefing's audio read all 34 LinkedIn permalinks aloud, because coverage QC treated the digits inside each URL as key figures and the authored script failed QC for omitting them. New requirement #10: links are locators, not content — URLs stay in the article, are never read aloud, and URL digits plus dotted version identifiers are excluded from key-figure extraction in both the daily composer and the single-podcast fidelity check; the deterministic fallback script strips URLs before synthesis.
 - **2026-11-16 — v2026-11-16.1:** Owner feedback (issue #48): after listening to the AI explainer-video-tools research episode, the owner ruled that a research report and its podcast are two separate deliverables with separate texts — the figure-fidelity gate had forced chart values and statistic lists to be read aloud, which is unprocessable in audio. New requirement #11: research podcasts are summary-first audio texts (conclusions, investigation, evidence in qualitative form, viewpoints); the audio numbers policy allows a number only when the number itself is the conclusion, stated once; `check_fidelity` gains a default summary mode (conclusion/section coverage + figure-density rejection) and the old figure-token gate remains only as explicit verbatim mode. The daily briefing's figure coverage is unchanged; whether it relaxes the same way is a separate owner decision recorded in issue #48.
+- **2026-11-27 — v2026-11-27.1:** Owner decision of 2026-11-27 (visual summary format, `docs/research-reports/visual-summary-format.md` v2026-11-27.1): the Daily Briefing article is structured as an explainer — the agenda becomes its opening card and each item is a self-contained panel under its own heading, with tables/callouts where the evidence fits and measurement bases labelled inline (new requirement #12) — and each day gains a one-page poster delivered as the briefing item's cover (new requirement #13: takeaway band = the agenda; at most 3 KPI chips, only when a figure genuinely dominates; the agenda panel is the hero when no figure dominates; numbers only from the day's collected items; editable PPTX source and poster_copy.md kept; cover.png exported at ≤2048 px). The spoken script, its `Agenda:` paragraph, and all figure-fidelity and boilerplate QC are unchanged.
