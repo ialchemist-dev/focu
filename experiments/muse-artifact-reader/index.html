@@ -53,7 +53,8 @@ main{max-width:760px;margin:0 auto;padding:25px 22px 70px}
 #reader[hidden],#feed[hidden],#playerbar[hidden],#toolbar[hidden]{display:none!important}
 .readerback{border:0;background:none;color:#787067;padding:6px 0;margin-bottom:27px;font-size:14px}
 .readercover{width:100%;max-height:160px;object-fit:cover;border-radius:14px;margin-bottom:25px;background:#eee9e2}
-.explainerframe{width:100%;height:min(78vh,920px);border:0;border-radius:14px;display:block;background:transparent}
+.explainer-inline{display:block;width:100%}
+.explainer-inline img{max-width:100%;height:auto}
 #readertitle{font-size:clamp(30px,6.5vw,45px);letter-spacing:-.055em;line-height:1.13;margin:6px 0 18px;font-weight:790}
 #readersummary{font-size:17px;color:#716b64;line-height:1.65;margin:0 0 23px}
 .readeractions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 0;border-top:1px solid #e9e5df;border-bottom:1px solid #e9e5df;margin-bottom:28px}
@@ -550,23 +551,80 @@ function inline(parent,raw){
  while((match=pattern.exec(text))){parent.append(document.createTextNode(text.slice(last,match.index)));if(match[1]){const url=safeUrl(match[2]);if(url&&url.startsWith('http')){const a=el('a',match[1]);a.href=url;a.target='_blank';a.rel='noopener noreferrer';parent.append(a)}else parent.append(document.createTextNode(match[1]))}else{parent.append(el('strong',match[3]))}last=pattern.lastIndex}
  parent.append(document.createTextNode(text.slice(last).replace(/\*([^*]+)\*/g,'$1')));
 }
+let articleRenderSeq=0;
+// Visual-summary format v2026-11-28.2 (supersedes the issue-#49 framed
+// build): a first-class explainer body (formats.explainer) is a two-part
+// document — the conclusion-first summary, then the detailed article —
+// that must read as ONE continuous page under the poster cover, with no
+// inner scrolling. The publisher's validation guarantees the document is
+// script-free and loads nothing external, so the reader fetches the
+// bundle-local file and injects its content directly into the article
+// page, its CSS scoped under #articlebody .explainer-inline so it can
+// neither reach the reader chrome nor be overridden by the reader's own
+// article styles. Only a bundle-local asset path qualifies; a failed
+// fetch or an empty document falls back to the markdown blocks, which
+// remain the permanent fallback for every item.
+function scopeExplainerCss(css,scope){
+ css=String(css||'').replace(/\/\*[\s\S]*?\*\//g,'');
+ let out='',i=0;
+ while(i<css.length){
+  const brace=css.indexOf('{',i);
+  if(brace<0){out+=css.slice(i);break}
+  const prelude=css.slice(i,brace).trim();
+  let depth=1,j=brace+1;
+  while(j<css.length&&depth>0){if(css[j]==='{')depth++;else if(css[j]==='}')depth--;j++}
+  const inner=css.slice(brace+1,j-1);
+  if(/^@(media|supports)\b/i.test(prelude))out+=prelude+'{'+scopeExplainerCss(inner,scope)+'}';
+  else if(/^@/.test(prelude)||!prelude)out+=prelude+'{'+inner+'}';
+  else out+=prelude.split(',').map(s=>{
+   s=s.trim();if(!s)return s;
+   if(s===':root'||s==='html'||s==='body')return scope;
+   if(s.startsWith(':root'))return scope+s.slice(5);
+   if(s.startsWith('body'))return scope+s.slice(4);
+   if(s.startsWith('html'))return scope+s.slice(4);
+   return scope+' '+s;
+  }).join(',')+'{'+inner+'}';
+  i=j;
+ }
+ return out;
+}
+function explainerParts(text){
+ const src=String(text||''),styles=[];
+ const noStyles=src.replace(/<style[^>]*>([\s\S]*?)<\/style>/gi,(m,c)=>{styles.push(c);return ''});
+ const bodyMatch=noStyles.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+ const bodyHtml=bodyMatch?bodyMatch[1]:noStyles.replace(/<head[\s\S]*?<\/head>/i,'').replace(/<!DOCTYPE[^>]*>/gi,'').replace(/<\/?html[^>]*>/gi,'');
+ return {css:styles.join('\n'),bodyHtml};
+}
+async function injectExplainer(host,url){
+ try{
+  const response=await fetch(url,{cache:'no-store'});
+  if(!response||!response.ok)throw Error('explainer fetch failed');
+  const parts=explainerParts(await response.text());
+  if(!parts.bodyHtml.trim())throw Error('explainer document is empty');
+  const style=el('style');
+  style.textContent=scopeExplainerCss(parts.css,'#articlebody .explainer-inline');
+  host.append(style);
+  const content=el('div',undefined,'explainer-content');
+  content.innerHTML=parts.bodyHtml;
+  host.append(content);
+  return true;
+ }catch(e){return false}
+}
 function renderArticle(blocks,legacyUrl,explainerUrl){
  articleBody.replaceChildren();
- // Issue #49: a first-class explainer body (formats.explainer, validated
- // self-contained and script-free by the publisher) renders inline in a
- // sandboxed iframe — empty sandbox: no scripts, no same-origin access, no
- // navigation or popups out of the frame. Only a bundle-local asset path
- // qualifies; anything else (or no explainer) falls through to the markdown
- // blocks, which remain the permanent fallback for every item.
+ const seq=++articleRenderSeq;
  const explainer=safeUrl(explainerUrl);
  if(explainer&&!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(explainer)&&!explainer.startsWith('//')){
-  const frame=el('iframe',undefined,'explainerframe');
-  frame.src=explainer;
-  frame.setAttribute('sandbox','');
-  frame.setAttribute('title','Explainer');
-  articleBody.append(frame);
-  return;
+  const host=el('div',undefined,'explainer-inline');
+  articleBody.append(host);
+  return injectExplainer(host,explainer).then(ok=>{
+   if(seq!==articleRenderSeq)return;
+   if(!ok){host.remove();renderBlocks(blocks,legacyUrl)}
+  });
  }
+ renderBlocks(blocks,legacyUrl);
+}
+function renderBlocks(blocks,legacyUrl){
  if(!blocks.length){const url=safeUrl(legacyUrl);if(url){const p=el('p',undefined,'noarticle'),link=el('a','Open legacy article');link.href=url;link.target='_blank';link.rel='noopener noreferrer';p.append(link);articleBody.append(p)}else articleBody.append(el('p','This item has audio but no article yet.','noarticle'));return}
  let previousList=null;
  for(const block of blocks){

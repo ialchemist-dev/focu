@@ -1287,8 +1287,10 @@ class PublisherTests(unittest.TestCase):
     def test_explainer_reader_contract(self):
         html = Path(__file__).with_name("index.html").read_text()
         self.assertIn("formats?.explainer?.path", html)
-        self.assertIn("explainerframe", html)
-        self.assertIn("setAttribute('sandbox','')", html)
+        self.assertIn("explainer-inline", html)
+        self.assertIn("injectExplainer", html)
+        self.assertIn("scopeExplainerCss", html)
+        self.assertNotIn("explainerframe", html)
         self.assertIn("renderArticle(item.blocks,item.article_url,item.explainer_url)", html)
 
     def test_image_dimensions_parser(self):

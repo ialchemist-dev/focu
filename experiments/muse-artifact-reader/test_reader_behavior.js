@@ -1146,41 +1146,59 @@ assert.match(html, /\.feedcard\[hidden\]\{display:none!important\}/);
   console.log('Focu reader wave-11: bullet-digest gist renders on the card passed');
 }
 
-// Issue #49: a first-class explainer body (formats.explainer in the
-// manifest) renders inline in a sandboxed iframe at its bundle-local asset
-// path; the markdown blocks remain the fallback for every item without one,
-// and a non-local explainer path is never framed.
-{
+// Issue #49 + visual-summary v2026-11-28.2: a first-class explainer body
+// (formats.explainer in the manifest) is fetched from its bundle-local
+// asset and injected into the article page as one continuous page — its
+// CSS scoped under #articlebody .explainer-inline — and the markdown
+// blocks remain the fallback whenever injection is unavailable or fails.
+// A non-local explainer path is never fetched.
+(async()=>{
   const e=makeEnvironment();
   assert.equal(e.run("normalize({items:[{id:'n1',formats:{explainer:{path:'assets/articles/n1-explainer.html'}}}]})[0].explainer_url"),
     'assets/articles/n1-explainer.html','normalize surfaces formats.explainer');
   assert.equal(e.run("normalize({items:[{id:'n2',formats:{article:{path:'assets/articles/n2.md'}}}]})[0].explainer_url"),
     '','items without an explainer keep an empty explainer_url');
-  e.run("render(["+
-    "{id:'exp-1',origin:'user_initiated',title:'Explained story',summary:'',date:'2026-11-28',source:'Your research',explainer_url:'assets/articles/exp-1-explainer.html',blocks:[{type:'paragraph',text:'Markdown fallback body'}],reading_minutes:2},"+
-    "{id:'plain-1',origin:'user_initiated',title:'Plain story',summary:'',date:'2026-11-27',source:'Your research',blocks:[{type:'paragraph',text:'Plain markdown body'}],reading_minutes:1},"+
-    "{id:'ext-1',origin:'user_initiated',title:'External story',summary:'',date:'2026-11-26',source:'Your research',explainer_url:'https://evil.example/x.html',blocks:[{type:'paragraph',text:'Blocks win over remote URLs'}],reading_minutes:1}"+
-  "],'')");
-  e.run("openItem('exp-1')");
+  // CSS scoping: page-level selectors land on the container, class and
+  // element selectors are prefixed, @media recurses, nothing leaks out.
+  const scoped=e.run("scopeExplainerCss(':root{--bg:#fff}body{margin:0}.card{padding:1px}table{width:100%}@media(max-width:560px){table{font-size:.8rem}}','#articlebody .explainer-inline')");
+  assert.ok(scoped.includes('#articlebody .explainer-inline{--bg:#fff}'),':root maps onto the container');
+  assert.ok(scoped.includes('#articlebody .explainer-inline{margin:0}'),'body maps onto the container');
+  assert.ok(scoped.includes('#articlebody .explainer-inline .card{padding:1px}'),'class selectors are prefixed');
+  assert.ok(scoped.includes('@media(max-width:560px){#articlebody .explainer-inline table{font-size:.8rem}}'),'@media rules are scoped recursively');
+  assert.ok(!scoped.includes(':root'),'no unscoped :root survives');
+  const parts=e.run("explainerParts('<!DOCTYPE html><html><head><style>.a{color:red}</style></head><body><main>Body marker</main></body></html>')");
+  assert.equal(parts.css,'.a{color:red}','explainerParts extracts the styles');
+  assert.ok(parts.bodyHtml.includes('Body marker'),'explainerParts extracts the body');
+  // Injection success: the two-part document lands in one host element.
+  const doc='<!DOCTYPE html><html><head><style>:root{--bg:#fff}body{margin:0}.card{padding:1px}</style></head><body><main><section class="card">Summary marker</section><section>Detailed part marker</section></main></body></html>';
+  e.run('fetch=async()=>({ok:true,text:async()=>'+JSON.stringify(doc)+'})');
+  await e.run("renderArticle([{type:'paragraph',text:'Markdown fallback body'}],'','assets/articles/exp-1-explainer.html')");
   let kids=e.get('articlebody').children;
-  assert.equal(kids.length,1,'explainer item renders exactly one frame');
-  assert.equal(kids[0].name,'iframe');
-  assert.equal(kids[0].className,'explainerframe');
-  assert.equal(kids[0].src,'assets/articles/exp-1-explainer.html');
-  assert.equal(kids[0].attributes.sandbox,'','explainer iframe is fully sandboxed');
-  const paraText=p=>(p.children||[]).map(c=>c.textContent||'').join('');
-  e.run("openItem('plain-1')");
-  kids=e.get('articlebody').children;
-  assert.equal(kids.length,1,'plain item renders its blocks');
+  assert.equal(kids.length,1,'explainer item renders exactly one host');
+  assert.equal(kids[0].name,'div');
+  assert.equal(kids[0].className,'explainer-inline');
+  assert.equal(kids[0].children.length,2,'host carries style + content');
+  assert.equal(kids[0].children[0].name,'style');
+  assert.ok(kids[0].children[0].textContent.includes('#articlebody .explainer-inline'),'injected CSS is scoped');
+  assert.equal(kids[0].children[1].className,'explainer-content');
+  assert.ok(kids[0].children[1].innerHTML.includes('Summary marker'),'summary part is injected');
+  assert.ok(kids[0].children[1].innerHTML.includes('Detailed part marker'),'detailed part is injected on the same page');
+  // Injection failure (fetch rejects): the markdown blocks take over.
+  const e2=makeEnvironment();
+  await e2.run("renderArticle([{type:'paragraph',text:'Markdown fallback body'}],'','assets/articles/exp-1-explainer.html')");
+  kids=e2.get('articlebody').children;
+  assert.equal(kids.length,1,'failed injection falls back to one block');
   assert.equal(kids[0].name,'p');
-  assert.equal(paraText(kids[0]),'Plain markdown body');
-  e.run("openItem('ext-1')");
-  kids=e.get('articlebody').children;
-  assert.equal(kids.length,1,'remote explainer URL is never framed');
+  assert.equal(kids[0].children.map(c=>c.textContent||'').join(''),'Markdown fallback body');
+  // Remote explainer URLs are never fetched; blocks render directly.
+  const e3=makeEnvironment();
+  e3.run("render([{id:'ext-1',origin:'user_initiated',title:'External story',summary:'',date:'2026-11-26',source:'Your research',explainer_url:'https://evil.example/x.html',blocks:[{type:'paragraph',text:'Blocks win over remote URLs'}],reading_minutes:1}],'')");
+  e3.run("openItem('ext-1')");
+  kids=e3.get('articlebody').children;
+  assert.equal(kids.length,1,'remote explainer URL is never injected');
   assert.equal(kids[0].name,'p');
-  assert.equal(paraText(kids[0]),'Blocks win over remote URLs');
-  console.log('Focu reader issue-49: explainer renders sandboxed inline; blocks remain the fallback passed');
-}
+  console.log('Focu reader issue-49/v2026-11-28.2: explainer injects as one continuous page; blocks remain the fallback passed');
+})();
 
 // Issue #49: a poster cover (origin 'poster') is a real cover — it shows on
 // the feed card and at the top of the article, like a supplied source cover.
