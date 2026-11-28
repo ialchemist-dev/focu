@@ -1,6 +1,6 @@
 # Focu personal secretary briefing style
 
-**Version:** 2026-11-27.1
+**Version:** 2026-11-28.1
 **Owner:** Jerry Yu
 **Purpose:** Source of truth for scripted daily briefings and Muse/Open Notebook generation prompts.
 **Edit policy:** Change this file, append a dated changelog entry, commit, and use the updated version for future (not frozen) episodes. No source registration or production state change is required.
@@ -10,7 +10,7 @@
 The YAML block below is read by `focu.briefing` and the daily composer. Keep the setting names stable; edit the values to change the next briefing.
 
 ```yaml
-version: "2026-11-27.1"
+version: "2026-11-28.1"
 language: en
 recipient: "Jerry"
 speaker_label: "Host: "
@@ -72,6 +72,12 @@ forbidden_phrases:
     - Poster text is real text in an editable source: build the poster as `poster.pptx` (python-pptx or equivalent), keep `poster_copy.md` alongside it annotating which covered item each figure came from, and export `cover.png` at at most 2048 px on the long edge. Never bake a number into an AI-generated image. No third-party branding, tool names, or license blocks on the poster; the only footer line is provenance ("figures from the day's collected items").
     - Visually inspect the exported PNG before delivery: no overflow, no clipped text, no unlabelled vendor figures. The poster is an additional deliverable: if poster production fails, flag it in the run report and deliver the briefing without it — never block the article or the audio on the poster.
 
+14. **Multi-post social digest units run as a news desk plus an appendix.** When a covered item is a digest of many individual posts collected from a social feed (e.g. the LinkedIn Feed unit), its article panel is NOT a flat one-by-one list of posts. Present the panel in two parts:
+    - **News desk first.** Every post whose content reports something that happened — a concrete announcement, a release, a result, a decision, a paper, an event — is written up as a short news brief: what happened, attributed to its author, with the post's own link on the author name or title.
+    - **Appendix second.** The remaining posts are grouped by content theme, one line per post (author — one-line gist), and every line carries the post's own link.
+    - **The split is dynamic.** How many of the day's posts count as news is derived from that day's actual collected content, never a fixed quota, ratio, or target count. The split and the grouping together must account for every collected post exactly once: no post dropped, no post in both parts, and every post's original URL appears in the panel exactly once — the article keeps the links even though the spoken script never reads them aloud (requirement #10).
+    - The spoken script is **not** restructured by this requirement: the digest item keeps its single script section exactly as requirements #2–5 and the QC gate specify.
+
 ## Required QC gate
 
 - Generate a unit/section manifest with stable IDs and original numeric facts.
@@ -83,6 +89,7 @@ forbidden_phrases:
 - Persist QC results and style version/hash with the generated script. For externally authored scripts, run the same validator before audio synthesis.
 - Research podcasts use the summary-mode gate instead (style v2026-11-16.1, requirement #11): section/conclusion coverage plus figure-density limits (`figure_dense`, `section_too_thin`); a summary script must never be failed for omitting the article's figures.
 - Poster (style v2026-11-27.1, requirement #13): trace every KPI chip and the hero figure to the day's frozen selection before export, and record the poster outcome (produced, or failed with the reason) with the run's QC results. A poster failure is flagged, never silently dropped, and never blocks the briefing.
+- Social digest panels (style v2026-11-28.1, requirement #14): reconcile the panel against the day's collected posts before publication — every collected post present exactly once with its original URL, split between news briefs and themed appendix lines. A flat ungrouped list, a missing or duplicated post, or a post without its link fails QC.
 - These automated checks are not a substitute for factual review of paraphrases.
 
 ## Changelog
@@ -96,3 +103,4 @@ forbidden_phrases:
 - **2026-11-14 — v2026-11-14.1:** Owner feedback: the Nov 14 briefing's audio read all 34 LinkedIn permalinks aloud, because coverage QC treated the digits inside each URL as key figures and the authored script failed QC for omitting them. New requirement #10: links are locators, not content — URLs stay in the article, are never read aloud, and URL digits plus dotted version identifiers are excluded from key-figure extraction in both the daily composer and the single-podcast fidelity check; the deterministic fallback script strips URLs before synthesis.
 - **2026-11-16 — v2026-11-16.1:** Owner feedback (issue #48): after listening to the AI explainer-video-tools research episode, the owner ruled that a research report and its podcast are two separate deliverables with separate texts — the figure-fidelity gate had forced chart values and statistic lists to be read aloud, which is unprocessable in audio. New requirement #11: research podcasts are summary-first audio texts (conclusions, investigation, evidence in qualitative form, viewpoints); the audio numbers policy allows a number only when the number itself is the conclusion, stated once; `check_fidelity` gains a default summary mode (conclusion/section coverage + figure-density rejection) and the old figure-token gate remains only as explicit verbatim mode. The daily briefing's figure coverage is unchanged; whether it relaxes the same way is a separate owner decision recorded in issue #48.
 - **2026-11-27 — v2026-11-27.1:** Owner decision of 2026-11-27 (visual summary format, `docs/research-reports/visual-summary-format.md` v2026-11-27.1): the Daily Briefing article is structured as an explainer — the agenda becomes its opening card and each item is a self-contained panel under its own heading, with tables/callouts where the evidence fits and measurement bases labelled inline (new requirement #12) — and each day gains a one-page poster delivered as the briefing item's cover (new requirement #13: takeaway band = the agenda; at most 3 KPI chips, only when a figure genuinely dominates; the agenda panel is the hero when no figure dominates; numbers only from the day's collected items; editable PPTX source and poster_copy.md kept; cover.png exported at ≤2048 px). The spoken script, its `Agenda:` paragraph, and all figure-fidelity and boilerplate QC are unchanged.
+- **2026-11-28 — v2026-11-28.1:** Owner decision of 2026-11-28: the flat one-by-one listing of the LinkedIn Feed's 50 daily posts in the briefing article was unreadable; from a ten-format comparison built on the real 2026-11-27 set, the owner picked the "news desk + appendix" candidate. New requirement #14: a multi-post social digest unit is presented as news briefs first (the posts reporting a concrete announcement, release, result, decision, paper or event) with the remainder grouped by theme in an appendix, one line per post, every post carrying its own clickable link; the news/appendix split is dynamic — derived from each day's actual collected content, never a fixed quota — and the split plus grouping must account for every collected post exactly once. Applied to the 2026-11-28 briefing the same day (the 2026-11-27 collection split 23 news / 27 appendix). The spoken script is unchanged.
