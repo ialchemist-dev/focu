@@ -6,7 +6,8 @@ import shutil
 import subprocess
 from unittest.mock import patch
 import unittest
-from publish import build, sha256, episode_date
+from publish import build, sha256, episode_date, explainer_html_violations, \
+    guard_supplied_cover, _image_dimensions, COVER_MAX_LONG_EDGE
 from editorial import editorial, blocks_from_markdown, compose_article_with_openai, clean
 from cover_art import procedural_cover_png, COVER_WIDTH, COVER_HEIGHT
 
@@ -1112,6 +1113,238 @@ class PublisherTests(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx:
                 build(deliveries, root / "bundle", Path(__file__).with_name("index.html"), 15)
             self.assertIn("Boilerplate contamination", str(ctx.exception))
+
+    # Issue #49: the visual-summary format's first-class explainer body and
+    # poster cover. The explainer fixture is self-contained and script-free:
+    # inline CSS (with a data: URL), an inline SVG chart, and one <a> citation
+    # (a reader-clicked link, not a load).
+    EXPLAINER_HTML = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<style>body{font-family:sans-serif}.card{border:1px solid #ccc}"
+        ".chip{background:url(data:image/png;base64,iVBORw0KGgo=)}</style></head>"
+        "<body><section class='card'><h1>Conclusion first</h1>"
+        "<p>The answer, with a <a href='https://example.org/source'>citation</a>.</p>"
+        "<svg viewBox='0 0 10 10'><rect width='10' height='10'/></svg>"
+        "</section></body></html>")
+
+    def _explainer_delivery(self, root, name="idea-explainer-20261128", **meta):
+        folder = root / "deliveries" / name
+        folder.mkdir(parents=True)
+        metadata = {"content_id": "idea-explainer", "origin": "user_initiated",
+                    "podcast_mode": "none", "body_format": "explainer_html",
+                    "cover_kind": "poster", "published_at": "2026-11-28"}
+        metadata.update(meta)
+        (folder / "content.json").write_text(json.dumps(metadata))
+        (folder / "article.md").write_text(
+            "# Speech models, explained\n\nThe interface problem is solved; "
+            "the intelligence problem is not.\n\n## Panel one\n\nEvidence in prose.")
+        (folder / "article.html").write_text(self.EXPLAINER_HTML)
+        (folder / "cover.png").write_bytes(procedural_cover_png("Poster", "Summary"))
+        return folder
+
+    def test_explainer_body_publishes_as_distinct_format_with_poster_cover(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._explainer_delivery(root)
+            output = root / "bundle"
+            build(root / "deliveries", output, Path(__file__).with_name("index.html"), 15)
+            item = json.loads((output / "assets/episodes.json").read_text())["items"][0]
+            explainer = item["formats"]["explainer"]
+            self.assertTrue(explainer["path"].endswith("-explainer.html"))
+            self.assertEqual(explainer["mime_type"], "text/html")
+            self.assertEqual((output / explainer["path"]).read_text(), self.EXPLAINER_HTML)
+            # The markdown twin stays the article format and the fallback.
+            self.assertEqual(item["formats"]["article"]["mime_type"], "text/markdown")
+            self.assertGreater(len(item["article_blocks"]), 1)
+            # The poster cover carries its own origin label.
+            self.assertEqual(item["cover"]["origin"], "poster")
+            report = json.loads((output / "build-report.json").read_text())
+            self.assertIn(explainer["path"], report["sha256"])
+            self.assertEqual(report["sha256"][explainer["path"]],
+                             sha256(output / explainer["path"]))
+
+    def test_explainer_html_validation_accepts_only_self_contained_pages(self):
+        self.assertEqual(explainer_html_violations(self.EXPLAINER_HTML), [])
+        bad_pages = {
+            "external image": "<img src='https://example.org/x.png'>",
+            "relative image": "<img src='assets/x.png'>",
+            "script element": "<script>alert(1)</script>",
+            "script src": "<script src='app.js'></script>",
+            "stylesheet link": "<link rel='stylesheet' href='style.css'>",
+            "css import": "<style>@import 'theme.css';</style>",
+            "css url": "<style>a{background:url(https://example.org/x.png)}</style>",
+            "meta refresh": "<meta http-equiv='refresh' content='0;url=https://example.org'>",
+            "iframe": "<iframe src='page.html'></iframe>",
+            "srcset": "<img srcset='a.png 1x, b.png 2x'>",
+        }
+        for label, page in bad_pages.items():
+            with self.subTest(shape=label):
+                self.assertTrue(explainer_html_violations(page), label)
+
+    def test_explainer_with_external_resource_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = self._explainer_delivery(root)
+            (folder / "article.html").write_text(
+                "<html><body><img src='https://example.org/chart.png'></body></html>")
+            with self.assertRaises(ValueError) as ctx:
+                build(root / "deliveries", root / "bundle",
+                      Path(__file__).with_name("index.html"), 15)
+            self.assertIn("not self-contained", str(ctx.exception))
+
+    def test_explainer_requires_html_and_markdown_twin(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = self._explainer_delivery(root)
+            (folder / "article.html").unlink()
+            with self.assertRaises(ValueError) as ctx:
+                build(root / "deliveries", root / "bundle",
+                      Path(__file__).with_name("index.html"), 15)
+            self.assertIn("requires article.html", str(ctx.exception))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = self._explainer_delivery(root)
+            (folder / "article.md").unlink()
+            with self.assertRaises(ValueError) as ctx:
+                build(root / "deliveries", root / "bundle",
+                      Path(__file__).with_name("index.html"), 15)
+            self.assertIn("requires article.md", str(ctx.exception))
+
+    def test_unknown_body_format_and_cover_kind_are_rejected(self):
+        for field, value in (("body_format", "pdf"), ("cover_kind", "banner")):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self._explainer_delivery(root, **{field: value})
+                with self.assertRaises(ValueError) as ctx:
+                    build(root / "deliveries", root / "bundle",
+                          Path(__file__).with_name("index.html"), 15)
+                self.assertIn(field, str(ctx.exception))
+
+    def test_legacy_html_without_body_format_is_unchanged(self):
+        # No body_format flag: article.html keeps the legacy slot exactly,
+        # no explainer entry appears, and the HTML is not validated.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / "deliveries" / "legacy-20261128"
+            folder.mkdir(parents=True)
+            (folder / "content.json").write_text(json.dumps(
+                {"content_id": "legacy-1", "origin": "user_initiated",
+                 "podcast_mode": "none"}))
+            (folder / "article.md").write_text("# Legacy\n\nMarkdown twin.")
+            (folder / "article.html").write_text(
+                "<html><body><script>legacy()</script><p>Old page.</p></body></html>")
+            output = root / "bundle"
+            build(root / "deliveries", output, Path(__file__).with_name("index.html"), 15)
+            item = json.loads((output / "assets/episodes.json").read_text())["items"][0]
+            self.assertNotIn("explainer", item["formats"])
+            self.assertEqual(item["formats"]["article"]["mime_type"], "text/html")
+            self.assertTrue(item["formats"]["article"]["path"].endswith(".html"))
+            self.assertFalse(item["formats"]["article"]["path"].endswith("-explainer.html"))
+
+    def test_daily_briefing_explainer_poster_and_agenda_card(self):
+        # Acceptance fixture (issue #49): a daily_compilation built per the
+        # spec — agenda card opening the article (every covered item's title
+        # and source), explainer body, poster cover — passes the daily gates.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sources = [("agenda-src-a", "Geothermal weekly", "ThinkGeoEnergy"),
+                       ("agenda-src-b", "Chip export rules", "Example Wire")]
+            for content_id, title, _name in sources:
+                folder = root / "deliveries" / ("folder-" + content_id)
+                folder.mkdir(parents=True)
+                (folder / "article.md").write_text("# " + title + "\n\nFactual source report.")
+                (folder / "content.json").write_text(json.dumps({
+                    "content_id": content_id, "origin": "registered_source",
+                    "podcast_mode": "daily_compilation"}))
+            briefing = root / "deliveries" / "briefing-20261128"
+            briefing.mkdir(parents=True)
+            (briefing / "content.json").write_text(json.dumps({
+                "content_id": "daily-2026-11-28", "origin": "daily_compilation",
+                "podcast_mode": "daily_compilation", "published_at": "2026-11-28",
+                "covered_content_ids": [s[0] for s in sources],
+                "body_format": "explainer_html", "cover_kind": "poster"}))
+            (briefing / "article.md").write_text(
+                "# Daily Briefing — November 28, 2026\n\n"
+                "Today's briefing covers 2 items:\n\n"
+                "- Geothermal weekly — ThinkGeoEnergy\n"
+                "- Chip export rules — Example Wire\n\n"
+                "## Geothermal weekly\n\nPanel body.\n\n"
+                "## Chip export rules\n\nPanel body.")
+            (briefing / "article.html").write_text(self.EXPLAINER_HTML)
+            (briefing / "cover.png").write_bytes(procedural_cover_png("Briefing", "Poster"))
+            output = root / "bundle"
+            build(root / "deliveries", output, Path(__file__).with_name("index.html"), 15)
+            data = json.loads((output / "assets/episodes.json").read_text())
+            by_id = {item["content_id"]: item for item in data["items"]}
+            item = by_id["daily-2026-11-28"]
+            self.assertEqual(item["cover"]["origin"], "poster")
+            self.assertIn("explainer", item["formats"])
+            blocks_text = json.dumps(item["article_blocks"])
+            for _cid, title, name in sources:
+                self.assertIn(title, blocks_text)
+                self.assertIn(name, blocks_text)
+
+    def test_explainer_reader_contract(self):
+        html = Path(__file__).with_name("index.html").read_text()
+        self.assertIn("formats?.explainer?.path", html)
+        self.assertIn("explainerframe", html)
+        self.assertIn("setAttribute('sandbox','')", html)
+        self.assertIn("renderArticle(item.blocks,item.article_url,item.explainer_url)", html)
+
+    def test_image_dimensions_parser(self):
+        import struct
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            png = root / "x.png"
+            png.write_bytes(procedural_cover_png("Dims", "Check"))
+            self.assertEqual(_image_dimensions(png), (COVER_WIDTH, COVER_HEIGHT))
+            junk = root / "x.jpg"
+            junk.write_bytes(b"source-owned-cover-fixture")
+            self.assertIsNone(_image_dimensions(junk))
+            header_only = root / "big.png"
+            header_only.write_bytes(
+                b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+                + struct.pack(">II", 3000, 1000) + b"\x08\x06\x00\x00\x00")
+            self.assertEqual(_image_dimensions(header_only), (3000, 1000))
+
+    def test_oversized_cover_without_pillow_warns_and_keeps_bytes(self):
+        # Issue #49 decision: downscale when Pillow is available; without it,
+        # keep the original bytes and surface a warning — a fat cover never
+        # fails an otherwise valid bundle.
+        import struct, sys
+        with tempfile.TemporaryDirectory() as temp:
+            big = Path(temp) / "big.png"
+            payload = (
+                b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+                + struct.pack(">II", 3000, 1000) + b"\x08\x06\x00\x00\x00")
+            big.write_bytes(payload)
+            with patch.dict(sys.modules, {"PIL": None, "PIL.Image": None}):
+                warning = guard_supplied_cover(big)
+            self.assertIn("long-edge cap", warning)
+            self.assertEqual(big.read_bytes(), payload)
+
+    def test_oversized_cover_is_downscaled_when_pillow_available(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not available in this environment")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / "deliveries" / "idea-big-cover-20261128"
+            folder.mkdir(parents=True)
+            (folder / "content.json").write_text(json.dumps(
+                {"content_id": "idea-big", "origin": "user_initiated",
+                 "podcast_mode": "none", "cover_kind": "poster"}))
+            (folder / "article.md").write_text("# Big cover\n\nBody.")
+            big = Image.new("RGB", (2600, 1300), (200, 120, 60))
+            big.save(folder / "cover.png")
+            output = root / "bundle"
+            build(root / "deliveries", output, Path(__file__).with_name("index.html"), 15)
+            item = json.loads((output / "assets/episodes.json").read_text())["items"][0]
+            self.assertEqual(item["cover"]["origin"], "poster")
+            with Image.open(output / item["cover"]["path"]) as published:
+                self.assertEqual(max(published.size), COVER_MAX_LONG_EDGE)
+                self.assertEqual(published.size, (2048, 1024))
 
     def test_reject_empty_and_unsafe_output(self):
         with tempfile.TemporaryDirectory() as temp:

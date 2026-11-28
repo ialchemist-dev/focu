@@ -1146,6 +1146,64 @@ assert.match(html, /\.feedcard\[hidden\]\{display:none!important\}/);
   console.log('Focu reader wave-11: bullet-digest gist renders on the card passed');
 }
 
+// Issue #49: a first-class explainer body (formats.explainer in the
+// manifest) renders inline in a sandboxed iframe at its bundle-local asset
+// path; the markdown blocks remain the fallback for every item without one,
+// and a non-local explainer path is never framed.
+{
+  const e=makeEnvironment();
+  assert.equal(e.run("normalize({items:[{id:'n1',formats:{explainer:{path:'assets/articles/n1-explainer.html'}}}]})[0].explainer_url"),
+    'assets/articles/n1-explainer.html','normalize surfaces formats.explainer');
+  assert.equal(e.run("normalize({items:[{id:'n2',formats:{article:{path:'assets/articles/n2.md'}}}]})[0].explainer_url"),
+    '','items without an explainer keep an empty explainer_url');
+  e.run("render(["+
+    "{id:'exp-1',origin:'user_initiated',title:'Explained story',summary:'',date:'2026-11-28',source:'Your research',explainer_url:'assets/articles/exp-1-explainer.html',blocks:[{type:'paragraph',text:'Markdown fallback body'}],reading_minutes:2},"+
+    "{id:'plain-1',origin:'user_initiated',title:'Plain story',summary:'',date:'2026-11-27',source:'Your research',blocks:[{type:'paragraph',text:'Plain markdown body'}],reading_minutes:1},"+
+    "{id:'ext-1',origin:'user_initiated',title:'External story',summary:'',date:'2026-11-26',source:'Your research',explainer_url:'https://evil.example/x.html',blocks:[{type:'paragraph',text:'Blocks win over remote URLs'}],reading_minutes:1}"+
+  "],'')");
+  e.run("openItem('exp-1')");
+  let kids=e.get('articlebody').children;
+  assert.equal(kids.length,1,'explainer item renders exactly one frame');
+  assert.equal(kids[0].name,'iframe');
+  assert.equal(kids[0].className,'explainerframe');
+  assert.equal(kids[0].src,'assets/articles/exp-1-explainer.html');
+  assert.equal(kids[0].attributes.sandbox,'','explainer iframe is fully sandboxed');
+  const paraText=p=>(p.children||[]).map(c=>c.textContent||'').join('');
+  e.run("openItem('plain-1')");
+  kids=e.get('articlebody').children;
+  assert.equal(kids.length,1,'plain item renders its blocks');
+  assert.equal(kids[0].name,'p');
+  assert.equal(paraText(kids[0]),'Plain markdown body');
+  e.run("openItem('ext-1')");
+  kids=e.get('articlebody').children;
+  assert.equal(kids.length,1,'remote explainer URL is never framed');
+  assert.equal(kids[0].name,'p');
+  assert.equal(paraText(kids[0]),'Blocks win over remote URLs');
+  console.log('Focu reader issue-49: explainer renders sandboxed inline; blocks remain the fallback passed');
+}
+
+// Issue #49: a poster cover (origin 'poster') is a real cover — it shows on
+// the feed card and at the top of the article, like a supplied source cover.
+{
+  const findImg=(node)=>{
+    if(!node||typeof node!=='object')return null;
+    if(node.name==='img'&&node.className==='cover')return node;
+    for(const child of node.children||[]){const hit=findImg(child);if(hit)return hit}
+    return null;
+  };
+  const e=makeEnvironment();
+  e.run("render(["+
+    "{id:'poster-1',origin:'daily_compilation',title:'Poster story',summary:'',date:'2026-11-28',source:'Focu',cover_url:'assets/covers/poster.png',cover_origin:'poster',covered_content_ids:[],blocks:[{type:'paragraph',text:'Body'}],reading_minutes:1}"+
+  "],'')");
+  const img=findImg(e.get('grid').children[0]);
+  assert.ok(img,'poster cover renders on the feed card');
+  assert.equal(img.src,'assets/covers/poster.png');
+  e.run("openItem('poster-1')");
+  assert.equal(e.get('readercover').hidden,false,'poster cover shows at the top of the article');
+  assert.equal(e.get('readercover').src,'assets/covers/poster.png');
+  console.log('Focu reader issue-49: poster covers show on card and article passed');
+}
+
 console.log('Focu reader behavior: article, local read-aloud, persistence and audio end passed');
 console.log('Focu reader wave-2: one-tap play, cost chips and persisted resume passed');
 console.log('Focu reader wave-3: contextual recovery, skip controls and briefing purity passed');

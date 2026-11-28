@@ -3,11 +3,14 @@
 import argparse
 from datetime import date
 import hashlib
+from html.parser import HTMLParser
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import sys
 import tempfile
 from editorial import editorial, compose_article_with_openai, markdown_from_html
@@ -33,6 +36,166 @@ def episode_date(folder_name):
         return date(int(raw[:4]), int(raw[4:6]), int(raw[6:8])).isoformat()
     except ValueError:
         return ""
+
+# Issue #49 (visual-summary-format v2026-11-28.1): a delivery may declare a
+# first-class explainer body via content.json "body_format": "explainer_html".
+# The explainer is one self-contained, script-free HTML file (spec §2.8):
+# inline CSS only, charts pre-rendered, no external loads of any kind. The
+# size cap mirrors the existing 1 MB article caps.
+EXPLAINER_MAX_BYTES = 1_000_000
+# Spec §3: the cover copy that enters a bundle is at most 2048 px on the
+# long edge; bundles are immutable snapshots.
+COVER_MAX_LONG_EDGE = 2048
+
+# Elements that load a subresource or a nested document by existing.
+_EXPLAINER_FORBIDDEN_TAGS = {"script", "base", "link", "iframe", "frame",
+                             "frameset", "object", "embed"}
+# Attributes that make the browser fetch a URL. "href" is handled separately:
+# on <a> it is a citation the reader chooses to click; anywhere else it loads.
+_EXPLAINER_LOAD_ATTRS = {"src", "poster", "data", "background", "action",
+                         "formaction", "xlink:href"}
+
+class _ExplainerAudit(HTMLParser):
+    """Collect self-containment violations in an explainer HTML page."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.violations = []
+        self._in_style = False
+
+    def _check_url(self, where, value):
+        v = (value or "").strip()
+        if not v or v.startswith("#") or v.lower().startswith("data:"):
+            return
+        self.violations.append(where + " loads " + v[:80])
+
+    def _check_css(self, css):
+        for match in re.finditer(
+                r"url\(\s*(['\"]?)(.*?)\1\s*\)|@import\s+(['\"])(.*?)\3",
+                css, re.I | re.S):
+            self._check_url("CSS", match.group(2) or match.group(4))
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _EXPLAINER_FORBIDDEN_TAGS:
+            self.violations.append("<" + tag + "> element")
+        if tag == "style":
+            self._in_style = True
+        attr = dict(attrs)
+        if tag == "meta" and (attr.get("http-equiv") or "").lower() == "refresh":
+            self.violations.append("<meta> refresh")
+        for name, value in attrs:
+            if name in _EXPLAINER_LOAD_ATTRS or (name == "href" and tag != "a"):
+                self._check_url("<" + tag + " " + name + ">", value)
+            elif name == "srcset":
+                for candidate in (value or "").split(","):
+                    candidate = candidate.strip()
+                    if candidate:
+                        self._check_url("<" + tag + " srcset>",
+                                         candidate.split(" ")[0])
+            elif name == "style":
+                self._check_css(value or "")
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self._in_style = False
+
+    def handle_data(self, data):
+        if self._in_style:
+            self._check_css(data)
+
+def explainer_html_violations(html_text):
+    """Reasons an explainer page is not self-contained ([] means it is)."""
+    audit = _ExplainerAudit()
+    audit.feed(html_text)
+    audit.close()
+    return audit.violations
+
+def _image_dimensions(path):
+    """(width, height) for PNG/JPEG/WebP via stdlib header parsing, else None."""
+    try:
+        with path.open("rb") as stream:
+            magic = stream.read(32)
+            if len(magic) >= 24 and magic[:8] == b"\x89PNG\r\n\x1a\n":
+                return struct.unpack(">II", magic[16:24])
+            if len(magic) >= 30 and magic[:4] == b"RIFF" and magic[8:12] == b"WEBP":
+                chunk = magic[12:16]
+                if chunk == b"VP8X":
+                    return (int.from_bytes(magic[24:27], "little") + 1,
+                            int.from_bytes(magic[27:30], "little") + 1)
+                if chunk == b"VP8L":
+                    bits = int.from_bytes(magic[21:25], "little")
+                    return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+                if chunk == b"VP8 ":
+                    return (int.from_bytes(magic[26:28], "little") & 0x3FFF,
+                            int.from_bytes(magic[28:30], "little") & 0x3FFF)
+                return None
+            if len(magic) >= 2 and magic[:2] == b"\xff\xd8":
+                stream.seek(2)
+                while True:
+                    byte = stream.read(1)
+                    if not byte:
+                        return None
+                    if byte != b"\xff":
+                        continue
+                    marker = stream.read(1)
+                    while marker == b"\xff":
+                        marker = stream.read(1)
+                    if not marker:
+                        return None
+                    code = marker[0]
+                    if code == 0x01 or 0xD0 <= code <= 0xD9:
+                        continue
+                    raw = stream.read(2)
+                    if len(raw) < 2:
+                        return None
+                    length = struct.unpack(">H", raw)[0]
+                    if code in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                                0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                        data = stream.read(5)
+                        if len(data) < 5:
+                            return None
+                        height, width = struct.unpack(">HH", data[1:5])
+                        return width, height
+                    stream.seek(max(length - 2, 0), 1)
+    except (OSError, struct.error):
+        return None
+    return None
+
+def guard_supplied_cover(path):
+    """Enforce the spec §3 bundle-copy size cap on a supplied cover.
+
+    Returns a warning string when the cap could not be enforced, else None.
+    Oversized covers are downscaled in place when Pillow is available.
+    Without it the original bytes are kept and the caller records the
+    warning: a fat cover never fails an otherwise valid bundle (the
+    briefing's poster step is fail-soft by the same principle), and the
+    build report carries the warning so the lapse stays auditable. The
+    spec's operational rule still obliges producers to export the bundle
+    copy at <= 2048 px. Covers whose dimensions cannot be parsed are left
+    untouched, exactly as before.
+    """
+    dims = _image_dimensions(path)
+    if not dims:
+        return None
+    width, height = dims
+    if max(width, height) <= COVER_MAX_LONG_EDGE:
+        return None
+    try:
+        from PIL import Image
+    except ImportError:
+        return ("supplied cover is %dx%d, over the %dpx long-edge cap "
+                "(visual-summary-format §3); kept undownscaled because "
+                "Pillow is unavailable" % (width, height, COVER_MAX_LONG_EDGE))
+    with Image.open(path) as image:
+        image.load()
+        image_format = image.format
+        image.thumbnail((COVER_MAX_LONG_EDGE, COVER_MAX_LONG_EDGE))
+        if image_format == "JPEG" and image.mode not in ("RGB", "L", "CMYK"):
+            image = image.convert("RGB")
+        buffer = io.BytesIO()
+        image.save(buffer, format=image_format)
+    path.write_bytes(buffer.getvalue())
+    return None
 
 def build(deliveries, output, template, limit, *, fetch_source_covers=False, generate_ai_covers=False, generate_editorial=False, requests=None, verify_audio=False, ios_compatible_audio=False):
     if ios_compatible_audio and not verify_audio:
@@ -119,6 +282,9 @@ def build(deliveries, output, template, limit, *, fetch_source_covers=False, gen
                 if cover.is_file() and not cover.is_symlink() and cover.stat().st_size:
                     cover_target = assets / "covers" / (safe_id + "." + ext)
                     shutil.copyfile(cover, cover_target)
+                    cover_warning = guard_supplied_cover(cover_target)
+                    if cover_warning:
+                        warnings.append(episode_id + ": " + cover_warning)
                     item["cover_url"] = "assets/covers/" + cover_target.name
                     checksums[item["cover_url"]] = sha256(cover_target)
                     break
@@ -128,6 +294,14 @@ def build(deliveries, output, template, limit, *, fetch_source_covers=False, gen
                 metadata = json.loads(meta_path.read_text(encoding="utf-8"))
                 if not isinstance(metadata, dict):
                     raise ValueError("content.json must be an object")
+            # Issue #49 delivery signals (visual-summary-format §4): both are
+            # opt-in and fail closed on unknown values, like origin/mode.
+            body_format = metadata.get("body_format")
+            if body_format is not None and body_format != "explainer_html":
+                raise ValueError("Unknown body_format: " + str(body_format))
+            cover_kind = metadata.get("cover_kind")
+            if cover_kind is not None and cover_kind != "poster":
+                raise ValueError("Unknown cover_kind: " + str(cover_kind))
             content_origin = metadata.get("origin") or "registered_source"
             if content_origin not in ("registered_source", "user_initiated", "daily_compilation"):
                 raise ValueError("Unknown content origin: " + str(content_origin))
@@ -185,14 +359,20 @@ def build(deliveries, output, template, limit, *, fetch_source_covers=False, gen
                 item["original_url"] = origin_url.strip()
             # Markdown is the canonical reading format; never evaluate untrusted HTML
             # inside the reader WebView. Existing article.html remains a legacy asset.
+            # The one exception is the validated explainer body (issue #49): a
+            # script-free, self-contained page the reader shows in a sandboxed
+            # iframe, published under formats.explainer below — the markdown
+            # twin stays canonical and remains the permanent fallback.
             markdown_path = folder / "article.md"
             if not markdown_path.is_file() or markdown_path.is_symlink():
                 markdown_path = folder / "research.md"
             markdown = ""
+            markdown_from_file = False
             if markdown_path.is_file() and not markdown_path.is_symlink():
                 if markdown_path.stat().st_size > 1_000_000:
                     raise ValueError("Article source exceeds 1 MB: " + episode_id)
                 markdown = markdown_path.read_text(encoding="utf-8", errors="replace")
+                markdown_from_file = bool(markdown)
             # Legacy HTML-only content can also be read in the native article
             # reader, without opening an untrusted HTML file in a new tab.
             legacy_html = folder / "article.html"
@@ -272,7 +452,38 @@ def build(deliveries, output, template, limit, *, fetch_source_covers=False, gen
             if audio and episode_id in audio_audit:
                 formats["audio"]["duration_seconds"] = audio_audit[episode_id]["decoded_duration_seconds"]
             legacy_article = folder / "article.html"
-            if legacy_article.is_file() and not legacy_article.is_symlink():
+            if body_format == "explainer_html":
+                # Issue #49: the delivery's article.html is a first-class
+                # explainer body. Validate it fail-closed (self-contained,
+                # script-free, size cap, markdown twin mandatory per spec
+                # §4) and publish it under its own format entry — never the
+                # legacy slot; the markdown stays formats.article.
+                if not legacy_article.is_file() or legacy_article.is_symlink():
+                    raise ValueError(
+                        "body_format=explainer_html requires article.html: " + episode_id)
+                if not markdown_from_file:
+                    raise ValueError(
+                        "body_format=explainer_html requires article.md "
+                        "(the permanent fallback): " + episode_id)
+                if legacy_article.stat().st_size > EXPLAINER_MAX_BYTES:
+                    raise ValueError("Explainer HTML exceeds 1 MB: " + episode_id)
+                violations = explainer_html_violations(
+                    legacy_article.read_text(encoding="utf-8", errors="replace"))
+                if violations:
+                    raise ValueError(
+                        "Explainer HTML is not self-contained for " + episode_id
+                        + ": " + "; ".join(violations[:5]))
+                explainer_target = assets / "articles" / (safe_id + "-explainer.html")
+                shutil.copyfile(legacy_article, explainer_target)
+                explainer_path = "assets/articles/" + explainer_target.name
+                formats["explainer"] = {"path": explainer_path, "mime_type": "text/html"}
+                checksums[explainer_path] = sha256(explainer_target)
+                article_target = assets / "articles" / (safe_id + ".md")
+                article_target.write_text(markdown, encoding="utf-8")
+                article_path = "assets/articles/" + article_target.name
+                formats["article"] = {"path": article_path, "mime_type": "text/markdown"}
+                checksums[article_path] = sha256(article_target)
+            elif legacy_article.is_file() and not legacy_article.is_symlink():
                 article_target = assets / "articles" / (safe_id + ".html")
                 shutil.copyfile(legacy_article, article_target)
                 article_path = "assets/articles/" + article_target.name
@@ -286,6 +497,11 @@ def build(deliveries, output, template, limit, *, fetch_source_covers=False, gen
                 checksums[article_path] = sha256(article_target)
             # A real supplied image wins. Fetch public source URLs only with opt-in.
             origin = "source" if item.get("cover_url") else None
+            if origin == "source" and cover_kind == "poster":
+                # Issue #49: a poster cover (visual-summary-format §3) is a
+                # summary graphic produced for the item, not a fetched source
+                # image — record it under its own origin label.
+                origin = "poster"
             source_url = candidate_source_image(metadata)
             if not item.get("cover_url") and fetch_source_covers and source_url:
                 try:
