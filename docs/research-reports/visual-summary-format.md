@@ -1,11 +1,11 @@
 # Visual summary format: explainer body + poster cover
 
-**Version:** v2026-11-27.1 (2026-11-27)
+**Version:** v2026-11-28.1 (2026-11-28)
 **Owner decision:** 2026-11-27 — research reports and Daily Briefings are delivered as a
 conclusion-first explainer article with a one-page poster as the item's cover/summary image.
-**Status:** spec adopted. Reader/publisher integration is tracked in issue #49; until it lands,
-§4 defines what already works and what is staged. This spec changes no code, no job and no
-other style file by itself.
+**Status:** spec adopted. Reader/publisher integration (issue #49) landed on dev-main on
+2026-11-28; §4 defines the shipped delivery contract. This spec changes no code, no job and
+no other style file by itself.
 
 **Applies to:** both delivery types — `user_initiated` research reports and
 `daily_compilation` Daily Briefings.
@@ -134,10 +134,24 @@ A delivery folder under this format carries:
 |---|---|---|
 | `content.json` | Unchanged (origin, podcast_mode, covered ids, …) | — |
 | `article.md` | The explainer in markdown form: opening card as the first section, one section per panel, GFM tables. Canonical readable body today and the permanent fallback. For briefings it must keep passing the publisher's daily gates (`find_boilerplate`, `dangling_visual_refs`), which run on this file. | **Works** — the publisher turns it into `article_blocks`; the reader renders blocks natively |
-| `article.html` | The rendered explainer (§2.8). Never ship it without `article.md`. | **Staged, not yet the body** — the publisher copies it as a legacy asset; the reader renders it only via the integration in issue #49 |
-| `cover.png` | The poster PNG (§3 export size) | **Works** — a supplied `cover.jpg/.jpeg/.png/.webp` wins over fetched, AI-generated and procedural covers, for both origins |
+| `article.html` | The rendered explainer (§2.8). Never ship it without `article.md`. | **Works (issue #49)** — with `body_format` set (below) the publisher validates it and publishes it as `formats.explainer`; the reader renders it inline in a sandboxed iframe, with the markdown blocks as fallback. Without the flag it keeps the legacy-asset behaviour |
+| `cover.png` | The poster PNG (§3 export size) | **Works** — a supplied `cover.jpg/.jpeg/.png/.webp` wins over fetched, AI-generated and procedural covers, for both origins; with `cover_kind` set (below) its bundle origin is recorded as `poster`. The publisher downscales an oversized supplied cover to the §3 cap when Pillow is available, and otherwise keeps the bytes and records a warning in the build report — a fat cover never fails the bundle |
 | `poster.pptx` | The poster's editable source of record | Kept in the folder; the publisher does not copy it into the bundle |
 | `podcast.mp3` | Unchanged rules (research: summary-style; briefing: the daily compilation) | — |
+
+**Delivery signals (issue #49).** Two opt-in `content.json` fields declare the format;
+both fail closed on unknown values, and deliveries without them publish exactly as before:
+
+- `"body_format": "explainer_html"` — the folder's `article.html` is the explainer body.
+  The publisher requires the `article.md` twin, caps the file at 1 MB (mirroring the
+  article caps), and validates self-containment per §2.8: no script elements, no nested
+  documents, and no external loads of any kind (resource attributes, `srcset`, CSS
+  `url(...)` / `@import`, meta refresh) — inline CSS and data: URLs are fine, and `<a>`
+  citations are reader-clicked links, not loads. A violation fails the publish. The
+  bundle carries the page as `formats.explainer` (a distinct entry, never the legacy
+  article slot); `formats.article` stays the markdown.
+- `"cover_kind": "poster"` — the supplied cover is the §3 poster; the bundle records
+  its cover origin as `poster` instead of `source`.
 
 Production steps implied (operational, no code): research deliveries place `cover.png`
 (and keep `poster.pptx`) in the delivery folder at build time; the briefing flow places
@@ -159,6 +173,11 @@ cover step is part of the enablement tracked in issue #49).
 
 ## Changelog
 
+- **v2026-11-28.1 — 2026-11-28:** Issue #49 integration landed on dev-main: the delivery
+  signals (`body_format: "explainer_html"`, `cover_kind: "poster"`), the publisher's
+  explainer validation and `formats.explainer` entry, the reader's sandboxed-iframe
+  rendering with blocks fallback, the `poster` cover origin, and the cover size guard
+  (downscale with Pillow, warn otherwise) are now specified in §4 as shipped.
 - **v2026-11-27.1 — 2026-11-27:** Initial version. Owner decision of 2026-11-27 after the
   three-format trial on the speech-to-speech report: Archify-style conclusion-first
   explainer as the body plus a Paper2Poster-style one-page poster as the cover, for
