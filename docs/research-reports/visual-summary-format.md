@@ -1,6 +1,6 @@
 # Visual summary format: explainer body + poster cover
 
-**Version:** v2026-11-28.2 (2026-11-28)
+**Version:** v2026-11-29.1 (2026-11-29)
 **Owner decision:** 2026-11-27 — research reports and Daily Briefings are delivered as a
 conclusion-first explainer article with a one-page poster as the item's cover/summary image.
 **Owner correction:** 2026-11-28 — a research item's body is NOT the explainer alone and
@@ -9,8 +9,14 @@ explainer as the summary, then (2) the detailed research as a reorganized, edite
 illustrated article (§2A). The poster is the cover / quick preview only. The #49-era
 reader build violated this (the explainer replaced the full text inside a fixed-height
 iframe); v2026-11-28.2 specifies the corrected structure and rendering.
+**Owner correction:** 2026-11-29 — the summary is native content, never a picture of one:
+the poster is the list-card thumbnail ONLY and is never rendered inside the article view,
+which opens directly with the native summary (the explainer's opening card; a briefing's
+agenda). Tables must be mobile-adaptive — no internal overflow at phone widths (§4,
+mobile table rules).
 **Status:** spec adopted. Reader/publisher integration (issue #49) landed on 2026-11-28;
-§4 defines the shipped delivery contract. This spec changes no code, no job and
+the v2026-11-29.1 reader behaviour and explainer transform shipped on 2026-11-29; §4
+defines the shipped delivery contract. This spec changes no code, no job and
 no other style file by itself.
 
 **Applies to:** both delivery types — `user_initiated` research reports and
@@ -129,8 +135,11 @@ summary's selection.
 
 ## 3. The poster cover
 
-One page, landscape, per item. The poster is the item's **cover image and first visual**:
-it is what the card shows and what the article view opens with.
+One page, landscape, per item. The poster is the item's **cover image**: it is what the
+list card shows — and the only place it is shown. Since v2026-11-29.1 the article view
+never renders the poster (or any cover image); the article opens directly with its
+native summary — the explainer's opening card for research items, the agenda for
+briefings. A static summary image inside the article is a defect, not a layout choice.
 
 - **Required elements, in reading order:** title block; a takeaway band; at most 3 KPI
   chips; exactly one hero figure; supporting panels (at most 6 major sections in total);
@@ -172,7 +181,7 @@ A delivery folder under this format carries:
 |---|---|---|
 | `content.json` | Unchanged (origin, podcast_mode, covered ids, …) | — |
 | `article.md` | The two-part body in markdown form: the summary first (opening card as the first section, one section per panel, GFM tables), then the full detailed article (§2A). The permanent fallback twin of `article.html` — the two must carry the same content in the same order. For briefings it must keep passing the publisher's daily gates (`find_boilerplate`, `dangling_visual_refs`), which run on this file. | **Works** — the publisher turns it into `article_blocks`; the reader renders blocks natively whenever the HTML body is absent or cannot be injected |
-| `article.html` | The two-part body (§2 + §2A) as one self-contained HTML document (§2.8). Never ship it without `article.md`. | **Works (issue #49; rendering corrected in v2026-11-28.2)** — with `body_format` set (below) the publisher validates it and publishes it as `formats.explainer`; the reader fetches the bundle-local document and injects its content into the article page under scoped CSS, so poster, summary and detailed article read as one continuous page — no iframe, no inner scrolling. The markdown blocks are the fallback when injection fails or no explainer exists. Without the flag it keeps the legacy-asset behaviour |
+| `article.html` | The two-part body (§2 + §2A) as one self-contained HTML document (§2.8). Never ship it without `article.md`. | **Works (issue #49; rendering corrected in v2026-11-28.2; article view and mobile tables corrected in v2026-11-29.1)** — with `body_format` set (below) the publisher validates it and publishes it as `formats.explainer`; the reader fetches the bundle-local document and injects its content into the article page under scoped CSS, so summary and detailed article read as one continuous page — no iframe, no inner scrolling, and no cover image anywhere in the article view (the poster is the list-card thumbnail only, §3). The markdown blocks are the fallback when injection fails or no explainer exists. Without the flag it keeps the legacy-asset behaviour |
 | `cover.png` | The poster PNG (§3 export size) | **Works** — a supplied `cover.jpg/.jpeg/.png/.webp` wins over fetched, AI-generated and procedural covers, for both origins; with `cover_kind` set (below) its bundle origin is recorded as `poster`. The publisher downscales an oversized supplied cover to the §3 cap when Pillow is available, and otherwise keeps the bytes and records a warning in the build report — a fat cover never fails the bundle |
 | `poster.pptx` | The poster's editable source of record | Kept in the folder; the publisher does not copy it into the bundle |
 | `podcast.mp3` | Unchanged rules (research: summary-style; briefing: the daily compilation) | — |
@@ -194,6 +203,28 @@ both fail closed on unknown values, and deliveries without them publish exactly 
 - `"cover_kind": "poster"` — the supplied cover is the §3 poster; the bundle records
   its cover origin as `poster` instead of `source`.
 
+**Mobile table rules (v2026-11-29.1).** Explainer tables must be mobile-adaptive: no
+table may overflow internally at phone widths (360–430 px). The shipped mechanism is a
+build-time transform of `article.html` plus one CSS block in the document's own
+`<style>` — no scripts, no external resources, visible text unchanged:
+
+- every body cell carries `data-label="<its column header>"` (rowspan/colspan-aware:
+  a cell is labelled by the column it starts in);
+- every table is wrapped in `<div class="table-wrap">`, a scroll container with
+  scroll-shadow gradients, so a table that still scrolls sideways shows that it does;
+- tables with ≥4 columns get `class="t-cards"`: at ≤560 px each row renders as a card
+  and each cell as label (`::before` from `data-label`) + value in normal block flow;
+- tables with ≤3 columns get `class="t-fit"` and stay tabular; the wrapper is their
+  safety net;
+- links get `overflow-wrap:anywhere`, cells `overflow-wrap:break-word`,
+  `img,svg,video{max-width:100%}`, and `h1` is fluid via `clamp()`.
+
+The transform belongs in the explainer generator (emit `data-label` and `.table-wrap`
+at generation time, ship the CSS block in the template's `<style>`); the 26 explainer
+deliveries already in production were transformed in place on 2026-11-29 with visible
+text verified identical before/after. The reader's CSS scoping
+(`#articlebody .explainer-inline`) passes these selectors through, `@media` included.
+
 Production steps implied (operational, no code): research deliveries place `cover.png`
 (and keep `poster.pptx`) in the delivery folder at build time; the briefing flow places
 the day's `cover.png` into the `briefing-<date>/` folder before publishing (the runtime
@@ -208,12 +239,24 @@ cover step is part of the enablement tracked in issue #49).
   value in the explainer equals its claim value.
 - **Render:** the explainer HTML and the poster PNG are visually inspected at phone
   width before delivery: no overflow, no clipped text, no third-party branding, no
-  day-precision timeline ticks, vendor figures badged with their basis.
+  day-precision timeline ticks, vendor figures badged with their basis. Since
+  v2026-11-29.1 the render check also covers: the article view opens with the native
+  summary and contains no cover/poster image, and no table overflows internally at
+  360/390/430 px (the mobile table rules in §4).
 - **Honesty:** QA states are recorded as before (`run.json` for research). A check
   that did not run is `not_run`.
 
 ## Changelog
 
+- **v2026-11-29.1 — 2026-11-29:** Owner correction of 2026-11-29: the summary is native
+  content, not a static image. The poster is the list-card thumbnail ONLY — §3 and §4
+  updated: the reader's article view no longer renders the item's cover/poster image at
+  all; the article opens directly with the native summary (explainer opening card /
+  briefing agenda). Mobile table rules added to §4 (build-time `data-label` +
+  `.table-wrap` transform, `t-cards` card layout for ≥4-column tables at ≤560 px, no
+  internal table overflow at phone widths); all 26 production explainer `article.html`
+  files transformed in place with visible text verified identical, and the reader
+  change shipped the same day.
 - **v2026-11-28.2 — 2026-11-28:** Owner correction of the same day: the research body is
   two parts on one continuous page — the §2 explainer as summary, then a new §2A
   detailed article (the full research content reorganized into an edited, illustrated
