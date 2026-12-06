@@ -49,9 +49,15 @@ N. Could not verify: every question above you could not answer with evidence, an
 
 - Search in English by default; use original-language sources to check facts where needed.
 - Classify every number: `reported_fact`, `estimate` (name the estimator and method), `vendor_claim`,
-  or `derived` (formula + input claim IDs). Never present an estimate or vendor claim as fact.
+  `derived` (formula + input claim IDs), `single_source` (rests on exactly one source — register
+  exactly one source ID), or `conflict` (two or more sources materially disagree — register at
+  least two source IDs and a `note` naming the disagreement and which side, if any, you rely on).
+  Never present an estimate or vendor claim as fact.
 - Every number has value, unit, as-of date, source ID and a short supporting quote (≤ 300 chars).
   Cite sources; do not copy whole articles.
+- Give every load-bearing claim a `confidence` (0–100): your calibrated judgement of that claim,
+  recorded in `claims.json` and shown in the claim table. The report's overall confidence is a
+  number with a range, never a bare verbal hedge.
 - Prefer primary sources. Record the published date and the accessed date. If you used a republication,
   say so.
 - When sources conflict, show both and say which one you rely on and why.
@@ -59,14 +65,37 @@ N. Could not verify: every question above you could not answer with evidence, an
 
 ## 5. Output (write to `<research_dir>/`)
 
-- `report.md`: overview (question, key findings with `[S#]`, coverage, unverified items); one section
-  per question with a fixed-column table and a 1–2 sentence conclusion; Could not verify; Method and
-  limits (tools actually used).
+The output follows the **Verdict Ladder** (spec `visual-summary-format.md` v2026-12-05.1, §2B):
+five layers, in order, in both `report.md` and the page built from it.
+
+- `report.md`, in this order:
+  1. **Verdict** — one-line verdict; the decision needed (or explicitly "none"); numeric
+     confidence with a range and a one-line basis; what specific evidence or event would
+     change the verdict.
+  2. **Structured brief** — exactly five cells: Question / Answer / Strongest evidence /
+     Strongest counter-evidence / Not checked. "Not checked" is never silently empty: it
+     lists what was not verified and why, or states "None" and names what was checked.
+  3. **Claim table** — every load-bearing claim, one row each, mirroring `claims.json`:
+     Claim | Value | Source excerpt (the registered quote; if a claim has no quote, the
+     cell says so explicitly — never invent one) | Class | Confidence. A registered claim
+     you judge not load-bearing may be omitted only if the loss account names it by ID.
+     Every number in the verdict, the Answer and the Strongest-evidence cells must be the
+     value of a claim in this table.
+  4. **Evidence** — one section per numbered question, each headed by a claim sentence
+     (the heading states the section's claim), with a fixed-column table and a 1–2 sentence
+     conclusion; Could not verify items surface here as callouts where they qualify a
+     section, and in full in layer 5.
+  5. **Methods & loss account** — method and limits (tools actually used, sources searched
+     and unavailable); then a per-layer loss account: what the verdict omits vs the brief,
+     what the brief omits vs the claim table, what the claim table omits vs the evidence
+     (uncertainty, provenance, dissent, denominators, method — named for this report), and
+     the registered claims left out of the claim table, by ID.
 - `notes/sources-key.md`: `| ID | Title | Publisher | URL | Published | Accessed | Type |`, where Type
   starts with primary / secondary / vendor.
-- `claims.json`: `claim_id, text, value, unit, as_of, class, source_ids, quote`
-  (+ `estimator` for estimates, `formula` + `input_claim_ids` for derived). Required for any number
-  that may be charted.
+- `claims.json`: `claim_id, text, value, unit, as_of, class, source_ids, quote, confidence`
+  (+ `estimator` for estimates, `formula` + `input_claim_ids` for derived, `note` for
+  conflicts). Required for any number that may be charted, and for every claim in the
+  claim table.
 
 Do not build pages or charts. Do not say anything was rendered or screenshotted.
 
