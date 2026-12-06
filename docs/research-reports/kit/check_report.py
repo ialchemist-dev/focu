@@ -12,6 +12,17 @@ chart numbers equal registered claims, that frozen research files are unchanged,
 that addenda are versioned and registered, and that run.json records QA states
 honestly. It does NOT prove that a quote supports a claim, that a source is
 reliable, or that the page answers the owner's question (layers B and C).
+
+Verdict Ladder (spec v2026-12-05.1, visual-summary-format.md §2B): a page that
+declares data-focu-format="verdict-ladder" on <html> is additionally checked,
+fail-closed, for the five-layer structure: verdict block with numeric
+confidence, the five brief cells, a claim table rendered from the registry
+(every row: class, confidence, excerpt or the explicit absent marker), every
+load-bearing number in the verdict line / Answer / Strongest-evidence cells
+present as a tabled claim value, every registered claim tabled or named in the
+loss account, a per-layer loss account, and the three reading-mode controls
+with Standard as the default. Pages without the marker keep the pre-ladder
+contract and checks.
 """
 from __future__ import annotations
 
@@ -24,7 +35,20 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-CLAIM_CLASSES = {"reported_fact", "estimate", "vendor_claim", "derived"}
+CLAIM_CLASSES = {"reported_fact", "estimate", "vendor_claim", "derived", "single_source", "conflict"}
+LADDER_IDS = ["verdict", "brief", "claims", "evidence", "methods", "loss-account"]
+LADDER_BRIEF_CELLS = ["question", "answer", "strongest-evidence", "strongest-counter-evidence", "not-checked"]
+LADDER_VERDICT_ROLES = ["verdict", "decision", "confidence", "what-would-change"]
+LADDER_MODES = {"verdict", "standard", "full"}
+EXCERPT_ABSENT_MARKER = "absent"
+MONTH_RE = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+DATE_RES = [
+    re.compile(r"\b\d{4}-\d{2}-\d{2}\b"),
+    re.compile(rf"\b{MONTH_RE}\s+\d{{1,2}}(?:,\s*\d{{4}})?\b"),
+    re.compile(rf"\b\d{{1,2}}\s+{MONTH_RE}(?:\s+\d{{4}})?\b"),
+]
+NUMBER_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+CLAIM_ID_RE = re.compile(r"\b[A-Z]{1,3}\d+\b")
 SOURCE_TYPES = {"primary", "secondary", "vendor"}
 QA_STATES = {"passed", "failed", "not_run"}
 OWNER_STATES = {"pending", "accepted", "rejected"}
@@ -140,6 +164,17 @@ def validate_claims(claims: list[dict], sources: dict[str, dict], res: Result) -
                 res.error("claims", f"{where}: quote is {len(quote)} chars; keep short excerpts (<= {MAX_QUOTE_CHARS}) and cite, do not copy articles")
         if cls == "estimate" and not (c.get("estimator") or c.get("note")):
             res.warn("claims", f"{where}: estimate should name the estimator/method (estimator or note)")
+        if cls == "single_source" and len(sids) != 1:
+            res.error("claims", f"{where}: single_source claims rest on exactly one source, got {len(sids)} source_ids")
+        if cls == "conflict":
+            if len(sids) < 2:
+                res.error("claims", f"{where}: conflict claims need at least two disagreeing source_ids, got {len(sids)}")
+            if not c.get("note"):
+                res.error("claims", f"{where}: conflict claims need a note naming the disagreement (and which side the report relies on, if any)")
+        if "confidence" in c:
+            conf = c.get("confidence")
+            if not isinstance(conf, (int, float)) or isinstance(conf, bool) or not 0 <= conf <= 100:
+                res.error("claims", f"{where}: confidence must be a number in [0, 100], got {conf!r}")
         if c.get("_origin", "").startswith("addenda/") and c.get("added_by") != "builder":
             res.error("claims", f"{where}: addendum claims must carry added_by: \"builder\"")
     # second pass: derived claims need formula + resolvable inputs
@@ -182,12 +217,50 @@ class PageParser(HTMLParser):
         self.has_viewport = False
         self._src_stack: list[str | None] = []
         self._chart_buf: list[str] | None = None
+        # --- Verdict Ladder captures (used only when the page declares the marker)
+        self.format_marker: str | None = None
+        self.id_attrs: dict[str, dict] = {}
+        self.texts: dict[str, str] = {}          # ("id"|"role"|"cell", key) -> text
+        self.role_attrs: dict[str, dict] = {}
+        self.modes: list[tuple[str, str | None]] = []   # (data-mode, data-active)
+        self.top_n: list[str] = []               # data-top-n attribute values
+        self.claim_rows: list[dict] = []         # claim-table rows
+        self.loss_li_count = 0
+        self._elem_stack: list[dict] = []        # every open element; ctx set when captured
+        self._row: dict | None = None
+        self._cell: dict | None = None
+
+    def _captures(self):
+        return [e["ctx"] for e in self._elem_stack if e.get("ctx")]
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         classes = (a.get("class") or "").split()
+        if tag == "html":
+            self.format_marker = a.get("data-focu-format")
+        ctx = None
         if a.get("id"):
             self.ids.append(a["id"])
+            self.id_attrs[a["id"]] = a
+            if a["id"] in LADDER_IDS:
+                ctx = {"kind": "id", "key": a["id"], "buf": []}
+        if a.get("data-role"):
+            self.role_attrs[a["data-role"]] = a
+            ctx = {"kind": "role", "key": a["data-role"], "buf": []}
+        if a.get("data-cell"):
+            ctx = {"kind": "cell", "key": a["data-cell"], "buf": []}
+        self._elem_stack.append({"tag": tag, "ctx": ctx})
+        if a.get("data-mode"):
+            self.modes.append((a["data-mode"], a.get("data-active")))
+        if a.get("data-top-n"):
+            self.top_n.append(a["data-top-n"])
+        if tag == "li" and any(c["kind"] == "id" and c["key"] == "loss-account" for c in self._captures()):
+            self.loss_li_count += 1
+        if tag == "tr" and a.get("data-claim"):
+            self._row = {"claim": a["data-claim"], "class": a.get("data-class"),
+                         "confidence": a.get("data-confidence"), "cells": []}
+        elif tag in ("td", "th") and self._row is not None:
+            self._cell = {"attrs": a, "buf": []}
         if tag == "meta" and a.get("name") == "viewport":
             self.has_viewport = True
         if tag == "a" and "cite" in classes:
@@ -214,6 +287,25 @@ class PageParser(HTMLParser):
             self._chart_buf = []
 
     def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._cell is not None and self._row is not None:
+            self._row["cells"].append({"attrs": self._cell["attrs"], "text": "".join(self._cell["buf"])})
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            self.claim_rows.append(self._row)
+            self._row = None
+            self._cell = None
+        # pop open elements up to and including the matching one (tolerant of
+        # unclosed void/inline elements); finalize any capture contexts popped
+        for i in range(len(self._elem_stack) - 1, -1, -1):
+            if self._elem_stack[i]["tag"] == tag:
+                popped = self._elem_stack[i:]
+                del self._elem_stack[i:]
+                for e in popped:
+                    ctx = e.get("ctx")
+                    if ctx:
+                        key = (ctx["kind"], ctx["key"])
+                        self.texts[key] = self.texts.get(key, "") + "".join(ctx["buf"])
+                break
         if tag == "li" and self._src_stack:
             self._src_stack.pop()
         if tag == "script" and self._chart_buf is not None:
@@ -223,6 +315,10 @@ class PageParser(HTMLParser):
     def handle_data(self, data):
         if self._chart_buf is not None:
             self._chart_buf.append(data)
+        for ctx in self._captures():
+            ctx["buf"].append(data)
+        if self._cell is not None:
+            self._cell["buf"].append(data)
 
 
 def check_page(page: Path, sources: dict[str, dict], claims: dict[str, dict], res: Result) -> None:
@@ -299,6 +395,158 @@ def check_page(page: Path, sources: dict[str, dict], claims: dict[str, dict], re
                 res.error("charts", f"chart #{n} {pt.get('label')!r}: plotted {val!r} != claim {cid}{'.' + key if key else ''} value {expected!r}")
     if not res.errors:
         res.ok("page", f"{len(p.cites)} citations, {len(p.src_items)} sources, {len(p.claim_refs)} claim refs, {len(p.charts)} charts")
+    if p.format_marker == "verdict-ladder":
+        check_ladder(p, claims, res)
+    elif p.format_marker:
+        res.error("verdict-ladder", f"unknown data-focu-format marker {p.format_marker!r} (expected 'verdict-ladder' or no marker)")
+
+
+# ---------------------------------------------------------------- verdict ladder
+
+def _num_values(claim: dict) -> list[float]:
+    out: list[float] = []
+    v = claim.get("value")
+    stack = [v]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, bool):
+            continue
+        if isinstance(x, (int, float)):
+            out.append(float(x))
+        elif isinstance(x, dict):
+            stack.extend(x.values())
+        elif isinstance(x, str):
+            try:
+                out.append(float(x.replace(",", "")))
+            except ValueError:
+                pass
+    return out
+
+
+def _scan_numbers(text: str) -> list[float]:
+    """Numbers stated as quantities (dates and claim-id tokens removed; bare
+    years 1900-2099 count as dates, not quantities)."""
+    t = CLAIM_ID_RE.sub(" ", text)
+    for rx in DATE_RES:
+        t = rx.sub(" ", t)
+    out: list[float] = []
+    for m in NUMBER_RE.finditer(t):
+        raw = m.group(0)
+        try:
+            val = float(raw.replace(",", ""))
+        except ValueError:
+            continue
+        if val == int(val) and 1900 <= val <= 2099 and "." not in raw and "," not in raw:
+            continue
+        out.append(val)
+    return out
+
+
+def check_ladder(p: PageParser, claims: dict[str, dict], res: Result) -> None:
+    chk = "verdict-ladder"
+    for lid in LADDER_IDS:
+        if lid not in p.ids:
+            res.error(chk, f"missing layer id={lid!r} (spec §2B: verdict, brief, claims, evidence, methods, loss-account)")
+    # --- layer 1: verdict block
+    for role in LADDER_VERDICT_ROLES:
+        if ("role", role) not in p.texts:
+            res.error(chk, f"verdict block: missing element with data-role={role!r}")
+    vtext = p.texts.get(("role", "verdict"), "").strip()
+    if ("role", "verdict") in p.texts and len(vtext) < 20:
+        res.error(chk, "verdict block: verdict line is empty or too short (< 20 chars)")
+    dtext = p.texts.get(("role", "decision"), "").strip()
+    if ("role", "decision") in p.texts and len(dtext) < 5:
+        res.error(chk, "verdict block: decision line is empty (state the decision, or 'Decision needed: none')")
+    wtext = p.texts.get(("role", "what-would-change"), "").strip()
+    if ("role", "what-would-change") in p.texts and len(wtext) < 20:
+        res.error(chk, "verdict block: 'what would change this' is empty or too short (< 20 chars)")
+    cattrs = p.role_attrs.get("confidence", {})
+    try:
+        cval = float(cattrs.get("data-value"))
+        clow = float(cattrs.get("data-low"))
+        chigh = float(cattrs.get("data-high"))
+        if not (0 <= cval <= 100 and 0 <= clow <= cval <= chigh <= 100):
+            raise ValueError
+    except (TypeError, ValueError):
+        res.error(chk, "verdict block: confidence needs numeric data-value/data-low/data-high in [0,100] with low <= value <= high")
+    # --- layer 2: structured brief
+    for cell in LADDER_BRIEF_CELLS:
+        txt = p.texts.get(("cell", cell), "").strip()
+        if ("cell", cell) not in p.texts:
+            res.error(chk, f"structured brief: missing cell data-cell={cell!r}")
+        elif len(txt) < 10:
+            res.error(chk, f"structured brief: cell {cell!r} is empty or too short (< 10 chars); 'not-checked' must state what was checked even when the answer is 'None'")
+    # --- layer 3: claim table
+    rows = p.claim_rows
+    if not rows:
+        res.error(chk, "claim table: no rows found (expected <tr data-claim=...> rows rendered from claims.json)")
+    seen_rows: set[str] = set()
+    for row in rows:
+        cid = row["claim"]
+        if cid in seen_rows:
+            res.error(chk, f"claim table: duplicate row for {cid}")
+        seen_rows.add(cid)
+        if not row["class"]:
+            res.error(chk, f"claim table: row {cid} has no data-class")
+        conf = row["confidence"]
+        try:
+            cnum = float(conf)
+            if not 0 <= cnum <= 100:
+                raise ValueError
+        except (TypeError, ValueError):
+            res.error(chk, f"claim table: row {cid} needs a numeric data-confidence in [0,100], got {conf!r}")
+        excerpt_cells = [c for c in row["cells"] if "excerpt" in (c["attrs"].get("class") or "").split()]
+        if not excerpt_cells:
+            res.error(chk, f"claim table: row {cid} has no excerpt cell (td.excerpt)")
+        else:
+            cell = excerpt_cells[0]
+            if cell["attrs"].get("data-excerpt") != EXCERPT_ABSENT_MARKER and len(cell["text"].strip()) < 10:
+                res.error(chk, f"claim table: row {cid} excerpt is empty; quote the registered excerpt or mark data-excerpt=\"absent\" explicitly")
+    # coverage: every registered claim is tabled or named in the loss account
+    loss_text = p.texts.get(("id", "loss-account"), "")
+    named_in_loss = set(CLAIM_ID_RE.findall(loss_text))
+    uncovered = sorted(set(claims) - seen_rows - named_in_loss)
+    if uncovered:
+        res.error(chk, f"registered claims neither in the claim table nor named in the loss account: {uncovered}")
+    # load-bearing numbers in verdict / answer / strongest evidence must be tabled claim values
+    tabled_values: list[float] = []
+    for cid in seen_rows:
+        if cid in claims:
+            tabled_values.extend(_num_values(claims[cid]))
+    scan_text = " ".join([vtext,
+                          p.texts.get(("cell", "answer"), ""),
+                          p.texts.get(("cell", "strongest-evidence"), "")])
+    offending = sorted({val for val in _scan_numbers(scan_text)
+                        if not any(math.isclose(val, tv, rel_tol=1e-9, abs_tol=1e-9) for tv in tabled_values)})
+    for val in offending:
+        res.error(chk, f"number {val:g} stated in the verdict/brief is not the value of any claim in the claim table (register it and table it, or remove it)")
+    # --- layer 5: loss account itemisation
+    if ("id", "loss-account") in p.texts:
+        if p.loss_li_count < 3:
+            res.error(chk, f"loss account: needs a per-layer itemisation (>= 3 list items), found {p.loss_li_count}")
+        if len(loss_text.strip()) < 100:
+            res.error(chk, "loss account: text is too short to account for what each layer omits (< 100 chars)")
+    # --- presentation parameters (spec §2B.6)
+    modes = {m for m, _ in p.modes}
+    if not LADDER_MODES <= modes:
+        res.error(chk, f"reading modes: controls for {sorted(LADDER_MODES)} required, found {sorted(modes)}")
+    active = [m for m, a in p.modes if a == "true"]
+    if active != ["standard"]:
+        res.error(chk, f"reading modes: exactly the 'standard' control must carry data-active=\"true\" (Standard is the default), found active={active}")
+    for lid in ("evidence", "methods"):
+        if p.id_attrs.get(lid, {}).get("data-default") != "collapsed":
+            res.error(chk, f"layer {lid!r} must carry data-default=\"collapsed\" (layers 4-5 are collapsed by default in Standard mode)")
+    if not p.top_n:
+        res.error(chk, "claim table: missing data-top-n (the default view shows the top N load-bearing claims)")
+    else:
+        try:
+            n = int(p.top_n[0])
+            if n < 1:
+                raise ValueError
+        except ValueError:
+            res.error(chk, f"claim table: data-top-n must be a positive integer, got {p.top_n[0]!r}")
+    if not res.errors:
+        res.ok(chk, f"verdict ladder: {len(rows)} tabled claims, confidence {cattrs.get('data-value')} ({cattrs.get('data-low')}-{cattrs.get('data-high')})")
 
 
 # ---------------------------------------------------------------- frozen / addenda / run

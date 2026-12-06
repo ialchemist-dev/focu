@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "docs" / "research-reports" / "kit"
 FIXTURE = ROOT / "docs" / "research-reports" / "fixture" / "sample"
+FIXTURE_VL = ROOT / "docs" / "research-reports" / "fixture" / "verdict-ladder"
 
 spec = importlib.util.spec_from_file_location("check_report", KIT / "check_report.py")
 check_report = importlib.util.module_from_spec(spec)
@@ -115,6 +116,81 @@ class ResearchReportKitTest(unittest.TestCase):
         errs = self.errors()
         self.assertTrue(any("must be self-contained" in e for e in errs), errs)
         self.assertTrue(any("local/private paths" in e for e in errs), errs)
+
+    def test_template_declares_verdict_ladder(self):
+        text = (KIT / "template.html").read_text(encoding="utf-8")
+        for needle in ('data-focu-format="verdict-ladder"', 'id="verdict"', 'id="brief"',
+                       'id="claims"', 'id="evidence"', 'id="methods"', 'id="loss-account"',
+                       'data-role="confidence"', 'data-cell="not-checked"', 'data-top-n',
+                       'data-mode="verdict"', 'data-mode="standard"', 'data-mode="full"',
+                       'data-active="true"', 'data-default="collapsed"'):
+            self.assertIn(needle, text)
+
+    def test_verdict_ladder_fixture_passes(self):
+        rd = self.tmp / "verdict-ladder"
+        shutil.copytree(FIXTURE_VL, rd)
+        errs = [f"{e['check']}: {e['detail']}" for e in check_report.check(rd).errors]
+        self.assertEqual(errs, [])
+        self.assertEqual(check_report.main([str(FIXTURE_VL)]), 0)
+
+    def _vl_copy(self):
+        rd = self.tmp / "verdict-ladder"
+        shutil.copytree(FIXTURE_VL, rd)
+        return rd
+
+    def _vl_errors(self, rd):
+        return [f"{e['check']}: {e['detail']}" for e in check_report.check(rd).errors]
+
+    def test_verdict_ladder_missing_verdict_block_fails(self):
+        rd = self._vl_copy()
+        page = rd / "page" / "index.html"
+        text = page.read_text(encoding="utf-8")
+        start = text.index('<section class="verdict"')
+        end = text.index("</section>", start) + len("</section>")
+        page.write_text(text[:start] + text[end:], encoding="utf-8")
+        errs = self._vl_errors(rd)
+        self.assertTrue(any("missing layer id='verdict'" in e for e in errs), errs)
+        self.assertTrue(any("data-role='confidence'" in e for e in errs), errs)
+
+    def test_verdict_ladder_unnumbered_confidence_fails(self):
+        rd = self._vl_copy()
+        page = rd / "page" / "index.html"
+        text = page.read_text(encoding="utf-8")
+        page.write_text(text.replace('data-value="70" data-low="55" data-high="85"', 'data-value="high"'), encoding="utf-8")
+        errs = self._vl_errors(rd)
+        self.assertTrue(any("confidence needs numeric" in e for e in errs), errs)
+
+    def test_verdict_ladder_unregistered_number_fails(self):
+        rd = self._vl_copy()
+        page = rd / "page" / "index.html"
+        text = page.read_text(encoding="utf-8")
+        page.write_text(text.replace("120 versus 80 minutes", "121 versus 80 minutes"), encoding="utf-8")
+        errs = self._vl_errors(rd)
+        self.assertTrue(any("number 121" in e for e in errs), errs)
+
+    def test_verdict_ladder_untabled_claim_fails(self):
+        rd = self._vl_copy()
+        page = rd / "page" / "index.html"
+        text = page.read_text(encoding="utf-8")
+        start = text.index('<tr data-claim="C4"')
+        end = text.index("</tr>", start) + len("</tr>")
+        page.write_text(text[:start] + text[end:], encoding="utf-8")
+        errs = self._vl_errors(rd)
+        self.assertTrue(any("neither in the claim table nor named in the loss account" in e for e in errs), errs)
+
+    def test_new_claim_classes_are_validated(self):
+        rd = self._vl_copy()
+        p = rd / "claims.json"
+        claims = json.loads(p.read_text(encoding="utf-8"))
+        claims[3]["source_ids"] = ["S3", "S1"]          # single_source with two sources
+        claims[4].pop("note")                            # conflict without a note
+        p.write_text(json.dumps(claims), encoding="utf-8")
+        (rd / "frozen.sha256").write_text("".join(
+            f"{check_report.sha256(rd / rel)}  {rel}\n"
+            for rel in ("mission.md", "report.md", "notes/sources-key.md", "claims.json")))
+        errs = self._vl_errors(rd)
+        self.assertTrue(any("single_source claims rest on exactly one source" in e for e in errs), errs)
+        self.assertTrue(any("conflict claims need a note" in e for e in errs), errs)
 
     def test_run_json_cannot_claim_unrun_qa(self):
         p = self.rd / "run.json"

@@ -1,14 +1,21 @@
 <!doctype html>
 <!--
-  FOCU research report — buildless, self-contained HTML template.
+  FOCU research report — Verdict Ladder template (spec visual-summary-format.md
+  v2026-12-05.1, §2B). Buildless, self-contained HTML.
   Copy this file to <research_dir>/page/index.html and replace every {{...}} slot.
-  Contract and conventions: docs/research-reports/README.md (section "Page contract").
-  Keep: inline CSS/JS only, no external fonts/scripts/images (data: URIs are fine),
-  required ids overview / limits / sources / provenance, citations as
-  <a class="cite" href="#src-S1">S1</a>, numeric charts as <script type="application/json" data-chart>.
+  Contract and conventions: docs/research-reports/README.md (section "Page contract",
+  "Verdict Ladder pages").
+  Keep: the data-focu-format="verdict-ladder" marker on <html>; the layer ids
+  verdict / brief / claims / evidence / methods / loss-account plus overview / limits /
+  sources / provenance; verdict data-role elements; brief data-cell elements; claim
+  rows rendered from claims.json; inline CSS/JS only, no external fonts/scripts/images
+  (data: URIs are fine); citations as <a class="cite" href="#src-S1">S1</a>; numeric
+  charts as <script type="application/json" data-chart>.
+  Every number in the verdict line, the brief's Answer and Strongest-evidence cells
+  must be the value of a claim that appears in the claim table (the checker enforces it).
   Validate: python3 docs/research-reports/kit/check_report.py <research_dir>
 -->
-<html lang="zh-CN"><head><meta charset="utf-8">
+<html lang="zh-CN" data-focu-format="verdict-ladder"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark"><link rel="icon" href="data:,">
 <title>{{TITLE}}</title>
@@ -26,18 +33,31 @@ header.top .wrap{display:flex;gap:12px;align-items:center;justify-content:space-
 button.theme{min-height:44px;min-width:44px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:10px;padding:0 12px;font:inherit;cursor:pointer}
 h1{font-size:1.75rem;line-height:1.3;margin:22px 0 6px}h2{font-size:1.3rem;margin:36px 0 10px;scroll-margin-top:12px}h3{font-size:1.08rem;margin:20px 0 6px}
 .meta{color:var(--ink2);font-size:.92rem}
-.hero{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 18px 8px;margin:16px 0}
-.hero .q{font-size:1.05rem;color:var(--ink2)}.hero .a{font-size:1.15rem;font-weight:600;margin:6px 0 10px}
-.takeaways{list-style:none;padding:0;margin:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-.takeaways li{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.takeaways b{display:block;margin-bottom:2px}
+.modebar{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line);margin-bottom:6px}
+.modebar .lab{font-size:.88rem;color:var(--ink2);margin-right:2px}
+.modebar button{min-height:40px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:0 16px;font:inherit;font-size:.92rem;cursor:pointer}
+.modebar button[data-active="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.verdict{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:14px;padding:16px 18px;margin:14px 0}
+.verdict .vline{font-size:1.18rem;font-weight:650;line-height:1.5;margin:0 0 8px}
+.verdict p{margin:5px 0}.verdict .k{font-weight:650;color:var(--ink2);font-size:.9rem;margin-right:6px}
+.confbar{display:flex;align-items:center;gap:10px;margin:8px 0 4px}
+.confbar .track{flex:1;height:8px;border-radius:99px;background:var(--chip);position:relative;overflow:hidden}
+.confbar .fill{position:absolute;top:0;bottom:0;background:var(--accent-soft);border-radius:99px}
+.confbar .dot{position:absolute;top:-3px;width:14px;height:14px;border-radius:50%;background:var(--accent);transform:translateX(-50%)}
+.confbar .cv{font-weight:650;white-space:nowrap}
+.brief{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin:12px 0}
+.brief .cell{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.brief .cell h3{margin:0 0 4px;font-size:.95rem;color:var(--ink2)}
+.brief .cell p{margin:0}
+.brief .cell.counter{border-color:var(--warn-ink);background:var(--warn-bg);color:var(--ink)}
+.brief .cell.counter h3{color:var(--warn-ink)}
 .scope{font-size:.93rem;color:var(--ink2);margin:12px 0}
 nav.toc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 14px;margin:14px 0}
 nav.toc ol{margin:0;padding-left:1.3em;columns:2;column-gap:28px}nav.toc a{display:inline-block;padding:6px 0;min-height:36px}
 @media (max-width:640px){nav.toc ol{columns:1}h1{font-size:1.45rem}}
 .cite{display:inline-flex;align-items:center;justify-content:center;min-height:28px;min-width:28px;font-size:.78rem;line-height:1;padding:4px 7px;margin:0 1px;border-radius:6px;background:var(--chip);text-decoration:none;vertical-align:1px}
 .tag{display:inline-block;font-size:.75rem;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
-.tag.reported_fact{border-color:var(--accent)}.tag.vendor_claim{border-style:dashed}.tag.estimate{background:var(--chip)}.tag.derived{font-style:italic}.tag.synthesis{font-style:italic;border-color:var(--warn-ink)}
+.tag.reported_fact{border-color:var(--accent)}.tag.vendor_claim{border-style:dashed}.tag.estimate{background:var(--chip)}.tag.derived{font-style:italic}.tag.single_source{border-color:var(--warn-ink);color:var(--warn-ink)}.tag.conflict{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-ink);font-weight:650}.tag.synthesis{font-style:italic;border-color:var(--warn-ink)}
 .concl{border-left:4px solid var(--accent);background:var(--card);padding:10px 14px;border-radius:0 10px 10px 0;margin:14px 0}
 .synthesis{border-left:4px dashed var(--warn-ink);background:var(--card);padding:10px 14px;border-radius:0 10px 10px 0;margin:14px 0}
 .warn{background:var(--warn-bg);color:var(--warn-ink);border-radius:10px;padding:10px 14px;margin:12px 0;font-size:.95rem}
@@ -48,6 +68,15 @@ svg .box{fill:var(--bg);stroke:var(--line);stroke-width:1.5}svg .box.hl{stroke:v
 svg .bar{fill:var(--accent)}svg .bar2{fill:var(--accent-soft)}svg .edge{stroke:var(--ink2);stroke-width:1.5;fill:none}
 table{border-collapse:collapse;width:100%;font-size:.94rem;background:var(--card)}
 th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}th{background:var(--chip)}
+table.claims td.excerpt{color:var(--ink2);font-size:.9rem}
+table.claims td.excerpt[data-excerpt="absent"]{font-style:italic}
+table.claims tr[hidden]{display:none}
+.claimctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.claimctl button,.layerctl button{min-height:40px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:0 14px;font:inherit;font-size:.9rem;cursor:pointer}
+.claimctl button[data-active="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.layerhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.layerctl button{min-height:36px;font-size:.88rem}
+.layer-body[hidden]{display:none}
 @media (max-width:640px){table.cards,table.cards tbody,table.cards tr,table.cards td{display:block;width:100%}
 table.cards thead{display:none}table.cards tr{border:1px solid var(--line);border-radius:12px;margin:0 0 12px;padding:6px 10px;background:var(--card)}
 table.cards td{border:0;border-bottom:1px dashed var(--line);padding:6px 0}table.cards td:last-child{border-bottom:0}
@@ -67,26 +96,68 @@ footer{margin:40px 0 30px;padding-top:14px;border-top:1px solid var(--line);font
 <h1>{{TITLE}}</h1>
 <p class="meta">截至 {{AS_OF}} · {{N}} 个来源 · {{REPORT_KIND e.g. 深度研究 / Daily 轻量版}}</p>
 
-<!-- 1. One-minute top-down overview. Question -> answer -> a few cited takeaways -> scope.
-     Aim for "readable in about a minute"; do not promise it fits one screen. -->
-<section class="hero" id="overview" aria-label="一分钟总览">
-<div class="q">问题：{{QUESTION — the owner's purpose in one sentence}}</div>
-<div class="a">结论：{{ANSWER — 1–2 sentences, every number cited}} <a class="cite" href="#src-S1">S1</a></div>
-<ul class="takeaways">
-<li><b>{{TAKEAWAY}}</b>{{one line}} <span class="tag reported_fact" data-claim="C1" data-class="reported_fact">事实</span> <a class="cite" href="#src-S1">S1</a></li>
-</ul>
-<p class="scope">范围：{{scope, time window, reader}}；未能核实：{{count}} 项（见 <a href="#limits">局限</a>）。</p>
+<!-- Reading modes (spec §2B.6): verdict = layer 1 only; standard (default) =
+     layers 1-3 with layers 4-5 collapsed; full = everything expanded.
+     Switching changes visibility only; nothing is deleted. -->
+<div class="modebar" role="group" aria-label="阅读模式">
+<span class="lab">阅读模式</span>
+<button type="button" data-mode="verdict">只看结论</button>
+<button type="button" data-mode="standard" data-active="true">标准版</button>
+<button type="button" data-mode="full">完整版</button>
+</div>
+
+<div id="overview">
+<!-- Layer 1 — verdict block. All four data-role elements are mandatory.
+     Numbers in the verdict line must be values of claims in the claim table. -->
+<section class="verdict" id="verdict" data-layer="1" aria-label="裁决">
+<p class="vline" data-role="verdict">{{VERDICT — one sentence, the bottom-line answer}} <a class="cite" href="#src-S1">S1</a></p>
+<p><span class="k">需要决定</span><span data-role="decision">{{DECISION — one line; if none, write "Decision needed: none"}}</span></p>
+<div class="confbar"><span class="k">置信</span><span class="track"><span class="fill" style="left:{{LOW}}%;width:{{HIGH-MINUS-LOW}}%"></span><span class="dot" style="left:{{VALUE}}%"></span></span><span class="cv" data-role="confidence" data-value="{{85}}" data-low="{{75}}" data-high="{{90}}">{{85}}（{{75}}–{{90}}）</span></div>
+<p><span class="k">依据</span>{{CONFIDENCE BASIS — one line}}</p>
+<p><span class="k">什么会改变这个结论</span><span data-role="what-would-change">{{WHAT WOULD CHANGE THIS — the specific evidence or event, not a generic hedge}}</span></p>
+</section>
+
+<!-- Layer 2 — structured brief. Exactly five cells; none may be empty.
+     "Not checked" states what was checked even when the answer is None. -->
+<section id="brief" data-layer="2" aria-label="结构化简报">
+<div class="brief">
+<div class="cell"><h3>问题 Question</h3><p data-cell="question">{{QUESTION — the mission question, as asked}}</p></div>
+<div class="cell"><h3>答案 Answer</h3><p data-cell="answer">{{ANSWER — a few lines; every number is a claim-table value}}</p></div>
+<div class="cell"><h3>最强证据 Strongest evidence</h3><p data-cell="strongest-evidence">{{STRONGEST EVIDENCE — cited}} <a class="cite" href="#src-S1">S1</a></p></div>
+<div class="cell counter"><h3>最强反证 Strongest counter-evidence</h3><p data-cell="strongest-counter-evidence">{{STRONGEST COUNTER-EVIDENCE — or the weakest load-bearing part of the evidence}}</p></div>
+<div class="cell"><h3>未核查 Not checked</h3><p data-cell="not-checked">{{NOT CHECKED — what was not verified and why; or "None" plus what was checked}}</p></div>
+</div>
+</section>
+</div>
+
+<!-- Layer 3 — claim table, rendered from claims.json (+ addenda). One row per
+     load-bearing claim; a registered claim left out must be named by ID in the
+     loss account. Excerpt = the registered quote, or data-excerpt="absent". -->
+<section id="claims" data-layer="3" aria-label="声明表">
+<h2>声明表 Claim table</h2>
+<div class="claimctl" data-claim-filters></div>
+<table class="cards claims"><thead><tr><th>声明 Claim</th><th>数值 Value</th><th>出处摘录 Source excerpt</th><th>类别 Class</th><th>置信 Confidence</th></tr></thead>
+<tbody data-top-n="10">
+<tr data-claim="C1" data-class="reported_fact" data-confidence="90"><td data-label="声明 Claim">{{CLAIM TEXT}} <a class="cite" href="#src-S1">S1</a></td><td data-label="数值 Value">{{VALUE + UNIT}}</td><td class="excerpt" data-label="出处摘录 Source excerpt">“{{REGISTERED QUOTE ≤300 chars}}”</td><td data-label="类别 Class"><span class="tag reported_fact" data-claim="C1" data-class="reported_fact">事实</span></td><td data-label="置信 Confidence">90</td></tr>
+<!-- Absent-excerpt example:
+<tr data-claim="C9" data-class="derived" data-confidence="70"><td data-label="声明 Claim">{{...}}</td><td data-label="数值 Value">{{...}}</td><td class="excerpt" data-label="出处摘录 Source excerpt" data-excerpt="absent">No archived excerpt</td><td data-label="类别 Class"><span class="tag derived" data-claim="C9" data-class="derived">派生</span></td><td data-label="置信 Confidence">70</td></tr> -->
+</tbody></table>
+<div class="claimctl"><button type="button" data-claims-toggle>展开全部声明</button></div>
 </section>
 
 <nav class="toc" aria-label="目录"><ol>
-<li><a href="#q1">{{SECTION 1}}</a></li>
-<li><a href="#limits">无法核实 &amp; 方法</a></li>
+<li><a href="#evidence">{{EVIDENCE SECTIONS}}</a></li>
+<li><a href="#methods">方法与损失记账</a></li>
 <li><a href="#sources">来源</a></li>
 </ol></nav>
 
-<!-- 2. One section per numbered question: comparison table (class="cards" stacks on mobile),
-     optional chart / diagram, then a 1–2 sentence conclusion. -->
-<h2 id="q1">1. {{SECTION 1}}</h2>
+<!-- Layer 4 — evidence. Headings are claim sentences, one claim per section.
+     Charts are generated from frozen data only; no decorative visuals. -->
+<section id="evidence" data-layer="4" data-default="collapsed" aria-label="证据层">
+<div class="layerhead"><h2>证据 Evidence</h2><span class="layerctl"><button type="button" data-toggle-layer="evidence">展开</button></span></div>
+<div class="layer-body" hidden>
+
+<h3 id="q1">{{CLAIM-SENTENCE HEADING 1}}</h3>
 <table class="cards"><thead><tr><th>项目</th><th>数值（类别）</th><th>来源</th></tr></thead><tbody>
 <tr><td data-label="项目">{{item}}</td><td data-label="数值">{{value}} <span class="tag reported_fact" data-claim="C1" data-class="reported_fact">事实</span></td><td data-label="来源"><a class="cite" href="#src-S1">S1</a></td></tr>
 </tbody></table>
@@ -105,15 +176,35 @@ footer{margin:40px 0 30px;padding-top:14px;border-top:1px solid var(--line);font
 
 <div class="concl"><b>本节结论：</b>{{1–2 sentences}}</div>
 
-<!-- Optional narrative synthesis (Daily light variant or cross-source reading):
-     must be visibly marked, grounded in cited items, and add no new facts. -->
+<!-- Optional narrative synthesis: visibly marked, grounded in cited items, no new facts. -->
 <div class="synthesis"><span class="tag synthesis">叙事综合</span> {{connective reading of cited items only}} <a class="cite" href="#src-S1">S1</a></div>
 
-<h2 id="limits">无法核实 &amp; 方法</h2>
+</div>
+</section>
+
+<!-- Layer 5 — methods & loss account. Collapsed by default like layer 4. -->
+<section id="methods" data-layer="5" data-default="collapsed" aria-label="方法与损失记账">
+<div class="layerhead"><h2>方法与损失记账 Methods &amp; loss account</h2><span class="layerctl"><button type="button" data-toggle-layer="methods">展开</button></span></div>
+<div class="layer-body" hidden>
+<p>{{METHODS — sources searched and used; tools actually used; search language; as-of time; exclusions}}</p>
+<div id="limits">
+<h3>无法核实 Could not verify</h3>
 <ul>
-<li>{{Could not verify: question → why}}</li>
-<li>{{Method: search language, as-of time, exclusions, tools actually used}}</li>
+<li>{{Could not verify: question → why; sources that were not available}}</li>
 </ul>
+</div>
+<div id="loss-account">
+<h3>损失记账 Loss account — what each layer omits</h3>
+<ul>
+<li>裁决层省略：{{what the verdict omits relative to the brief}}</li>
+<li>简报层省略：{{what the brief omits relative to the claim table}}</li>
+<li>声明表省略：{{what the claim table omits relative to the evidence layer — uncertainty, provenance, dissent, denominators, method, for THIS report}}</li>
+<li>未入表声明：{{registered claims left out of the claim table, named by claim ID — or "none"}}</li>
+<li>格式层判断：{{judgements the format layer added on top of the frozen registry, e.g. per-claim confidence — or "none"}}</li>
+</ul>
+</div>
+</div>
+</section>
 
 <h2 id="sources">来源</h2>
 <ol class="sources">
@@ -156,6 +247,78 @@ document.querySelectorAll('script[data-chart]').forEach(function(s){
   });
   s.parentNode.insertBefore(svg,s);
 });
+/* ---- Verdict Ladder reading modes (spec §2B.6) ---- */
+var mode='standard',claimsExpanded=false,claimFilter=null;
+var layers={};
+document.querySelectorAll('[data-layer]').forEach(function(s){layers[s.getAttribute('data-layer')]=s});
+var toc=document.querySelector('nav.toc'),sourcesH=document.getElementById('sources');
+function layerBody(sec){return sec?sec.querySelector('.layer-body'):null}
+function setCollapsed(sec,collapsed){
+  var body=layerBody(sec);if(!body)return;
+  body.hidden=collapsed;
+  var btn=sec.querySelector('[data-toggle-layer]');
+  if(btn)btn.textContent=collapsed?'展开':'收起';
+}
+function applyClaims(){
+  var tbody=document.querySelector('#claims tbody[data-top-n]');
+  if(!tbody)return;
+  var topN=parseInt(tbody.getAttribute('data-top-n'),10)||10;
+  var rows=Array.prototype.slice.call(tbody.querySelectorAll('tr[data-claim]'));
+  rows.forEach(function(row,i){
+    var show;
+    if(claimFilter){show=row.getAttribute('data-class')===claimFilter}
+    else if(mode==='full'||claimsExpanded){show=true}
+    else{show=i<topN}
+    row.hidden=!show;
+  });
+  var tgl=document.querySelector('[data-claims-toggle]');
+  if(tgl)tgl.textContent=claimsExpanded?'收起声明表':'展开全部声明';
+  document.querySelectorAll('[data-claim-filters] button').forEach(function(btn){
+    btn.setAttribute('data-active',String((btn.getAttribute('data-filter')||null)===claimFilter));
+  });
+}
+function applyMode(m){
+  mode=m;
+  document.querySelectorAll('[data-mode]').forEach(function(btn){
+    btn.setAttribute('data-active',String(btn.getAttribute('data-mode')===m));
+  });
+  var show={verdict:{'1':1},standard:{'1':1,'2':1,'3':1,'4':1,'5':1},full:{'1':1,'2':1,'3':1,'4':1,'5':1}}[m];
+  Object.keys(layers).forEach(function(k){layers[k].style.display=show[k]?'':'none'});
+  if(toc)toc.style.display=(m==='verdict')?'none':'';
+  if(sourcesH)sourcesH.style.display=(m==='verdict')?'none':'';
+  var srcList=document.querySelector('ol.sources');if(srcList)srcList.style.display=(m==='verdict')?'none':'';
+  setCollapsed(layers['4'],m!=='full');
+  setCollapsed(layers['5'],m!=='full');
+  applyClaims();
+}
+document.querySelectorAll('[data-mode]').forEach(function(btn){
+  btn.addEventListener('click',function(){applyMode(btn.getAttribute('data-mode'))});
+});
+document.querySelectorAll('[data-toggle-layer]').forEach(function(btn){
+  btn.addEventListener('click',function(){
+    var sec=document.getElementById(btn.getAttribute('data-toggle-layer'));
+    var body=layerBody(sec);if(body)setCollapsed(sec,!body.hidden);
+  });
+});
+var ctgl=document.querySelector('[data-claims-toggle]');
+if(ctgl)ctgl.addEventListener('click',function(){claimsExpanded=!claimsExpanded;claimFilter=null;applyClaims()});
+(function(){
+  var host=document.querySelector('[data-claim-filters]');
+  if(!host)return;
+  var seen={},classes=[];
+  document.querySelectorAll('#claims tr[data-claim]').forEach(function(row){
+    var c=row.getAttribute('data-class');if(c&&!seen[c]){seen[c]=1;classes.push(c)}
+  });
+  function mk(label,val){
+    var btn=document.createElement('button');btn.type='button';btn.textContent=label;
+    btn.setAttribute('data-filter',val||'');if(val)btn.setAttribute('data-filter',val);
+    btn.addEventListener('click',function(){claimFilter=val;claimsExpanded=true;applyClaims()});
+    host.appendChild(btn);
+  }
+  mk('全部',null);
+  classes.forEach(function(c){mk(c,c)});
+})();
+applyMode('standard');
 })();
 </script>
 </body></html>

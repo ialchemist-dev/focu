@@ -12,12 +12,13 @@ does not mean every future output is accepted. Each new report still needs its o
 | File | Purpose |
 |---|---|
 | [templates/research-mission.md](templates/research-mission.md) | Self-contained English mission for the research writer |
-| [visual-summary-format.md](visual-summary-format.md) | Versioned spec: conclusion-first explainer body + one-page poster cover, for research reports and Daily Briefings |
+| [visual-summary-format.md](visual-summary-format.md) | Versioned spec: the Verdict Ladder structure for research reports (v2026-12-05.1, §2B) on the explainer + poster heritage; briefings keep the v2026-11-28.2 mapping |
 | [templates/page-builder-brief.md](templates/page-builder-brief.md) | English brief for the page builder |
 | [kit/template.html](kit/template.html) | Buildless, self-contained HTML page template (inline CSS/JS, chart renderer) |
 | [kit/check_report.py](kit/check_report.py) | Stdlib structure / citation-integrity checker (QA layer A) |
 | [kit/render_qa.mjs](kit/render_qa.mjs) | Optional browser render check (needs an existing Playwright) |
-| [fixture/sample/](fixture/sample/) | Complete, fictional research directory that passes the checker |
+| [fixture/sample/](fixture/sample/) | Complete, fictional research directory that passes the checker (pre-ladder contract) |
+| [fixture/verdict-ladder/](fixture/verdict-ladder/) | Fictional research directory in the Verdict Ladder structure that passes the checker's ladder rules |
 | [muse-instruction.zh.md](muse-instruction.zh.md) | Copy-paste instruction for Muse (Chinese) |
 
 ## 1. Flow
@@ -33,7 +34,7 @@ English research mission (templates/research-mission.md, frozen as mission.md)
 report.md + notes/sources-key.md + claims.json   ── freeze ──► frozen.sha256
         │  page builder (only registered facts; additions go to addenda/addendum-N/)
         ▼
-page/index.html  (one-minute top-down overview, tables/charts/diagrams, citations, limits)
+page/index.html  (Verdict Ladder: verdict → structured brief → claim table → evidence → methods & loss account)
         │
         ▼
 QA: A structure (check_report.py) + A render (render_qa.mjs, if available)
@@ -75,11 +76,13 @@ Only the fictional `fixture/` lives in Git.
 |---|---|
 | `claim_id` | unique across base and addenda |
 | `text`, `value`, `unit` | `value` may be a number, string, null, or an object of named numbers |
-| `class` | `reported_fact` · `estimate` (name `estimator` or method in `note`) · `vendor_claim` · `derived` |
+| `class` | `reported_fact` · `estimate` (name `estimator` or method in `note`) · `vendor_claim` · `derived` · `single_source` · `conflict` |
 | `as_of` | required except for `derived` |
-| `source_ids` | non-empty; every ID registered in sources-key (base or addendum) |
+| `source_ids` | non-empty; every ID registered in sources-key (base or addendum). `single_source`: exactly one ID. `conflict`: at least two IDs |
 | `quote` | short supporting excerpt (≤ 300 chars). Cite sources; never copy whole articles |
 | `formula`, `input_claim_ids` | required for `derived` (e.g. `"C1 - C2 = 120 - 80 = 40"`) |
+| `note` | required for `conflict`: the disagreement, and which side the report relies on, if any |
+| `confidence` | number 0–100: calibrated judgement of the claim; shown in the claim table (spec §2B.3) |
 | `added_by` | `"builder"`, required for addendum claims |
 
 **Freezing.** After the writer finishes, run
@@ -144,11 +147,39 @@ Copy `kit/template.html` to `<research_dir>/page/index.html` and fill the `{{…
   connects and adds no new facts.
 - There is no fixed number of takeaways, sections or charts. Use what the question needs.
 
+### Verdict Ladder pages (spec v2026-12-05.1, §2B)
+
+New research pages use the ladder template (the current `kit/template.html`) and declare
+`<html data-focu-format="verdict-ladder">`. The checker enforces the ladder fail-closed for
+marked pages; unmarked pages keep the contract above unchanged.
+
+- **Layers, in order:** `#verdict` (layer 1) and `#brief` (layer 2) inside `#overview`;
+  `#claims` (layer 3); `#evidence` (layer 4); `#methods` (layer 5) containing `#limits`
+  and `#loss-account`; then `#sources` and the `#provenance` footer.
+- **Verdict block:** elements with `data-role="verdict" | "decision" | "confidence" |
+  "what-would-change"`. The confidence element carries numeric `data-value`,
+  `data-low`, `data-high` in [0, 100] with low ≤ value ≤ high.
+- **Brief:** five cells with `data-cell="question" | "answer" | "strongest-evidence" |
+  "strongest-counter-evidence" | "not-checked"`, each non-empty.
+- **Claim table:** one `<tr data-claim="C#" data-class="…" data-confidence="NN">` per
+  load-bearing claim, rendered from claims.json. Cells: claim (with citations), value,
+  excerpt (`<td class="excerpt">` with the registered quote, or
+  `data-excerpt="absent"` plus an explicit "No archived excerpt" note), class, confidence.
+  The `<tbody>` carries `data-top-n` (the default view shows the top N rows). Every
+  registered claim is tabled or named by ID in the loss account. Every number in the
+  verdict line, the Answer cell and the Strongest-evidence cell must be a tabled claim
+  value (dates and the confidence figures are exempt).
+- **Presentation:** three mode controls (`data-mode="verdict" | "standard" | "full"`);
+  exactly the `standard` control carries `data-active="true"` (Standard is the default).
+  `#evidence` and `#methods` carry `data-default="collapsed"`. Class filters auto-expand
+  the claim table. Switching modes changes visibility only.
+- **Writer side:** `report.md` carries the same five layers (mission template §5).
+
 ## 4. QA layers (none substitutes for another)
 
 | Layer | Tool | Proves | Does not prove |
 |---|---|---|---|
-| A structure | `python3 docs/research-reports/kit/check_report.py <research_dir> [--json out.json]` | citations resolve; page URLs match registry; chart numbers equal claims; class labels match; frozen files unchanged; addenda versioned and registered; no external assets or local paths; run.json states are consistent | that a quote supports a claim; source quality |
+| A structure | `python3 docs/research-reports/kit/check_report.py <research_dir> [--json out.json]` | citations resolve; page URLs match registry; chart numbers equal claims; class labels match; frozen files unchanged; addenda versioned and registered; no external assets or local paths; run.json states are consistent; on ladder-marked pages also: verdict/brief/claim-table/loss-account structure, numeric confidence, verdict numbers ⊆ tabled claim values, claim coverage | that a quote supports a claim; source quality |
 | A render | `node docs/research-reports/kit/render_qa.mjs <url> <out-dir>` | 390px / 1440px, light/dark: no overflow, no console errors, no external requests, charts drawn, anchors land | content correctness |
 | B semantic | a reviewer reads central claims against sources | support within the sample read | anything outside the sample |
 | C owner | the owner reads the page | usefulness and intent | — |
