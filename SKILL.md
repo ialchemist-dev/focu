@@ -1,6 +1,6 @@
 ---
 name: focu
-description: Agent-native information digestion. Capture spontaneous research questions, follow user-curated entities and sources, preserve evidence, and deliver attention-aware digests. The existing daily feed-to-podcast pipeline remains available. Use for research-intent capture, source management, digest planning, and podcast workflows.
+description: Agent-native information digestion built on the interactive briefing framework (docs/FRAMEWORK.md): a fixed-schema item store plus a live interaction skill; the fixed article/podcast pipeline is a rendering of the store, not the primary delivery. Capture spontaneous research questions, follow user-curated entities and sources, preserve evidence, and deliver attention-aware digests. Use for research-intent capture, source management, digest planning, interactive briefing delivery, and podcast workflows.
 ---
 
 # Focu
@@ -11,6 +11,34 @@ Focu is evolving into an agent-native information digestion system: user-defined
 ```
 sources.yaml → ingest → digest → compose → synthesize → episode.mp3 + script.txt
 ```
+
+## Main framework — the interactive briefing (promoted 2026-12-08)
+
+**Focu's main framework is the interactive briefing architecture**
+([docs/FRAMEWORK.md](docs/FRAMEWORK.md); detailed spec:
+[docs/briefing-interactive/design.md](docs/briefing-interactive/design.md),
+v2.2). The system is two separated layers:
+
+1. **An item store** — a fixed-schema database the background pipeline
+   fills unattended: items with timestamps, categories, key figures and
+   provenance, plus a presentation layer pre-computed at ingest
+   (condensed bullets per item; each digest pre-synthesized into one
+   merged paragraph; every bullet/synthesis graph-linked to its item(s),
+   stored body, and original URL).
+2. **An interaction skill** — a live conversation (voice or text) that
+   briefs from the store: first pass reads stored bullets and digest
+   syntheses only, emphasis-first; the user skips, expands, drills down
+   to the original source, and dispatches follow-up tasks from items in
+   real time. In live delivery, deliver the briefing itself — never
+   narrate the process.
+
+The fixed article, the fixed podcast, and the reader are **renderings of
+the store**, not the primary delivery. The pipeline described in the rest
+of this file remains in production as the store's collector and one of
+its renderers; nothing about its behaviour changes until the owner
+separately orders implementation of the interactive path as the
+production default. Four framework decisions remain open and are recorded
+in docs/FRAMEWORK.md §6 — do not decide them by implementation.
 
 ## The contract
 
