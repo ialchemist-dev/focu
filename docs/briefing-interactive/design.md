@@ -1,9 +1,13 @@
 # Daily Briefing as Two Systems — Design (2026-12-07)
 
-Status: DESIGN + PROTOTYPE — **APPROVED by Jerry on 2026-12-07 after three live voice
-tests**, and synced to the `ialchemist-dev/focu` repo at his order the same day.
-Production pipeline, the `focu-daily-briefing` cron, and the live reader remain
-unchanged until he orders implementation. Commissioned by Jerry, voice call 2026-12-07.
+Status: **MAIN FRAMEWORK — promoted 2026-12-08.** This design is the main
+framework of the Focu system; see [`docs/FRAMEWORK.md`](../FRAMEWORK.md) for
+the framework designation, the validating practice of 2026-12-08 (§8 below),
+and the open decisions (§9 below). Originally: DESIGN + PROTOTYPE, approved
+by Jerry on 2026-12-07 after three live voice tests and synced to the
+`ialchemist-dev/focu` repo at his order the same day. Production pipeline,
+the `focu-daily-briefing` cron, and the live reader remain unchanged until
+he orders implementation. Commissioned by Jerry, voice call 2026-12-07.
 
 Core move: the briefing stops being a rendered product (fixed article + fixed MP3) and
 becomes **(1) a fixed-schema item store** plus **(2) an interaction skill** that presents
@@ -437,3 +441,41 @@ spotlight variant is superseded):
 - **(e) Everything stays graph-linked.** Every bullet and every synthesis links to
   its item(s) → stored body → original URL, so any follow-up drills down the chain
   (§6.5) instead of re-fetching or guessing.
+
+
+---
+
+## 8. Validating practice — live session, 2026-12-08
+
+On 2026-12-08 the owner ran a full live speech-to-speech session against the
+real collected store (that day's briefing: 5 substantive items, a 50-post
+LinkedIn digest, a 15-post community digest) and exercised the design end to
+end: the bullets-and-synthesis first pass; a full-source drill-down of a
+digest on request; expansion of one item from its stored body; source
+drill-down for one item, contrasting the original reporting with the
+company's own official statements; a completeness check enumerating the
+stored posts below a digest synthesis; and dispatch of a full research
+report from an item, captured as a tracked intent with its podcast.
+
+The owner judged the practice to match the original Focu vision and named
+the separation of the interaction layer from the database as the key of the
+system. On that basis he ordered this design promoted to the **main
+framework** of the Focu system (see `docs/FRAMEWORK.md`). The production
+pipeline is unchanged by the promotion itself.
+
+## 9. Open decisions (recorded 2026-12-08 — NOT decided)
+
+Four questions from §4 remain open and are the owner's to decide. The
+recommended defaults in §4 are **not adopted**; no implementation may
+silently decide them:
+
+1. **Morning auto-podcast** — survive alongside interactive delivery,
+   become on-demand render only, or stop? (§4 Q1)
+2. **Unheard-item carryover** — how many days back does the agenda reach
+   for `unseen` items? (§4 Q2)
+3. **Skip permanence** — final, or re-offered later? (§4 Q3)
+4. **Dispatchable task types** — research only, or also reminders /
+   topic watches? (§4 Q5)
+
+§4 Q4 (digest-unit default granularity) is **settled** by v2.2 (§7):
+synthesis first, enumeration only on drill-in.

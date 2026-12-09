@@ -4,9 +4,12 @@
 
 Focu is a personal information-digestion system that runs under your own
 agent's control. You choose the sources — people and publications, never
-an algorithmic feed. Once a day, Focu collects what they published,
-compresses it into one short briefing (article + audio), and accounts
-honestly for everything it skipped. Most items deserve half a second of
+an algorithmic feed. Once a day, Focu collects what they published into a
+fixed-schema item store, pre-computes a condensed presentation layer
+over it, and briefs you from that store in a live conversation — voice
+or text — item by item, under your direction. Fixed article and audio
+briefings are renderings of the same store. Focu accounts honestly for
+everything it skipped. Most items deserve half a second of
 your attention, a few deserve ten seconds, one earns a full read. Focu's
 job is to make that judgment cheap — and to return the rest of your
 attention to you.
@@ -215,6 +218,19 @@ Nothing is applied without the user's accept, and every applied factor
 is frozen into the episode record so any selection can be explained.
 
 ## How it works
+
+Focu's main framework is the **interactive briefing architecture**
+([docs/FRAMEWORK.md](docs/FRAMEWORK.md)): an item store built in the
+background, and a live interaction layer that briefs from it.
+
+```
+sources.yaml  →  collect  →  store (items, bullets, digest syntheses)
+             →  interact (live conversation: scan → expand → dispatch)
+             →  render on demand (article + MP3 + day-status accounting)
+```
+
+The fixed daily pipeline remains in production as the store's collector
+and one of its renderers:
 
 ```
 sources.yaml  →  collect  →  digest (budgeted selection)
